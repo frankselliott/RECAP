@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { loadReviewState, recordDecision, resolveVerification, stagesFor, type Stage } from "@studio/core";
 import { applyRevision, type EditorialPlan, type RevisionOp } from "@studio/engine";
 import { ReviewPlayer, SeekButton } from "@/components/review-player";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { env } from "@/lib/env";
 import { actorFor, fmtTime, parseTime, signed } from "@/lib/review";
 import { adminClient } from "@/lib/supabase/admin";
@@ -230,7 +231,19 @@ const CANVA_STATUS: Record<string, string> = {
 
 const PURPOSE: Record<string, string> = { opening: "Opening", context: "Context", challenge: "Challenge", evidence: "Evidence", explanation: "Explanation", outcome: "Outcome", "practical-advice": "Advice" };
 
-const box = "rounded-lg border border-line bg-card p-5";
+const box = "border-t-2 border-ink pt-4";
+/** Timecode in the style guide's mono form, hours:minutes:seconds:frames at 25 fps. */
+const tc = (s: number) => [Math.floor(s / 3600), Math.floor((s % 3600) / 60), Math.floor(s % 60), Math.floor((s % 1) * 25)].map((n) => String(n).padStart(2, "0")).join(":");
+const mins = (s: number) => `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, "0")} s`;
+function Chip({ tone, children }: { tone: "ok" | "alert" | "you" | "wait"; children: React.ReactNode }) {
+  const dot = { ok: "bg-green-500", alert: "bg-alert", you: "bg-ochre", wait: "bg-night-300" }[tone];
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs font-semibold" data-testid="chip">
+      <span aria-hidden="true" className={`h-2 w-2 rounded-full ${dot}`} />
+      {children}
+    </span>
+  );
+}
 
 export default async function ReviewPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; reviewLink?: string; revising?: string }> }) {
   const { id } = await params;
@@ -247,7 +260,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
   if (!state.renderId)
     return (
       <main className={box}>
-        <h1 className="font-serif text-2xl">Review</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Review</h1>
         <p className="mt-2">There's no first cut to review yet. It appears here as soon as one is made.</p>
         <Link href={`/stories/${id}`} className="mt-3 inline-block underline">Back to the story</Link>
       </main>
@@ -257,7 +270,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
   if (rep.status !== "rendered")
     return (
       <main className={box}>
-        <h1 className="font-serif text-2xl">Review</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Review</h1>
         <p className="mt-2">The latest first cut could not be made: {(rep as { needs?: string[] }).needs?.join(" ")}</p>
         <Link href={`/stories/${id}`} className="mt-3 inline-block underline">Back to the story</Link>
       </main>
@@ -293,13 +306,27 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
   const unnamed = (speakers ?? []).filter((m) => !m.speaker_name || m.speaker_name === "Speaker");
   const openNotes = (notes ?? []).filter((n) => !n.resolved_at).length;
   const canEdit = actor.recapEditor && !!plan;
+  // Held attempts made no film: number versions only once there's a revision.
+  const renderedVersions = (versions ?? []).filter((v) => (v.report as { status?: string }).status === "rendered");
+  const renderedCount = renderedVersions.length;
+  const thisNumber = renderedVersions.filter((v) => v.version <= render!.version).length;
+  const versionLabel = thisNumber > 1 ? `Version ${thisNumber}` : "First cut";
+  const filmSec = (rep as { renders?: Array<{ durationSec: number }> }).renders?.[0]?.durationSec ?? 0;
+  const supportClips = plan ? new Set((plan.broll ?? []).map((b) => b.assetId)).size : 0;
+  const statsLine = [`${versionLabel} ${mins(filmSec)}`, plan ? `${plan.excerpts.length} excerpts` : "", plan ? `${supportClips} supporting clip${supportClips === 1 ? "" : "s"}` : "", `${openNotes} open note${openNotes === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
+  const markers = [
+    ...[...filmAt.entries()].map(([exId, at], i) => ({ at, kind: "cut" as const, label: `Excerpt ${i + 1}`, id: exId })),
+    ...(notes ?? []).filter((n) => n.at_sec != null && !n.resolved_at).map((n) => ({ at: Number(n.at_sec), kind: "note" as const, label: n.body.slice(0, 60) })),
+  ];
 
   return (
     <main className="space-y-6">
       <div>
-        <Link href={`/stories/${id}`} className="text-sm text-ink-soft underline">← {story.title}</Link>
-        <h1 className="font-serif text-3xl">Review version {render!.version}</h1>
-        <p className="text-sm text-ink-soft">{assoc.name}{render!.method === "canva" ? " · made with Canva" : ""}</p>
+        <p className="font-mono text-xs uppercase tracking-[0.12em] text-ink-soft" data-testid="kicker">
+          <Link href={`/stories/${id}`} className="underline">Story {id.slice(0, 4).toUpperCase()}</Link> · {assoc.name} · {versionLabel}{render!.method === "canva" ? " · made with Canva" : ""}
+        </p>
+        <h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">{story.title}</h1>
+        <p className="mt-2 font-mono text-xs text-ink-soft" data-testid="stats-line">{statsLine}</p>
         <p className={`mt-2 border-l-4 p-2 text-sm ${rep.planner?.planner === "anthropic" ? "border-green-500 bg-card" : "border-ochre bg-ochre-soft"}`} data-testid="cut-method">
           {rep.planner?.planner === "anthropic"
             ? `Quotes chosen with AI (${rep.planner.model ?? "Claude"}) against the brief. Check them anyway.`
@@ -308,31 +335,35 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
               : "Quotes chosen before this record was kept."}
           {rep.fit && <> {rep.fit.overridden ? "The interview didn't seem to match the brief; an editor confirmed it is the right file." : rep.fit.fits === "unknown" ? rep.fit.reason : rep.fit.fits === "partly" ? `Fit check: ${rep.fit.reason}` : ""}</>}
         </p>
-        {revising && <p role="status" className="mt-3 rounded bg-ok-soft p-3 text-sm">The revised version is being made from the same footage. It appears here when ready, and sign-off starts again for it.</p>}
+        {(revising || story.status === "first-cut-running") && <p role="status" className="mt-3 border-l-4 border-green-500 bg-card p-3 text-sm">Making {renderedCount > 0 ? `version ${renderedCount + 1}` : "the first cut"} from the same footage. It usually takes about two minutes; this page updates when it is ready, and sign-off starts again for it.</p>}
+        {(revising || story.status === "first-cut-running") && <AutoRefresh />}
         {error && <p role="alert" data-testid="page-error" className="mt-3 rounded bg-alert-soft p-3 text-sm text-alert">{error}</p>}
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-6">
+          <section aria-label="Film" className="bg-night-950 p-0">
+            <ReviewPlayer films={films} poster={files["thumbnail.png"] ? urls[files["thumbnail.png"]] : undefined} action={addNote} hidden={{ storyId: id, renderId: render!.id }} durationSec={filmSec} markers={markers} />
+          </section>
           <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-            <section className={box} aria-label="Film">
-              <ReviewPlayer films={films} poster={files["thumbnail.png"] ? urls[files["thumbnail.png"]] : undefined} action={addNote} hidden={{ storyId: id, renderId: render!.id }} />
-            </section>
 
             <section className={box} aria-labelledby="transcript" data-testid="transcript">
-              <h2 id="transcript" className="font-serif text-xl">What's said</h2>
+              <h2 id="transcript" className="text-xs font-semibold uppercase tracking-[0.12em]">Running order</h2>
               {!plan && <p className="mt-2 text-sm text-ink-soft">This version was made before the transcript view existed.</p>}
               {plan && (
                 <form action={reviseVersion} className="mt-2 space-y-3 text-sm" data-testid="revise-section">
                   <input type="hidden" name="storyId" value={id} />
                   <input type="hidden" name="renderId" value={render!.id} />
                   {canEdit && <p className="text-ink-soft">Click a time to play that sentence. Fix a caption, cut a sentence or pick a different opening, then make a revised version. Captions must match what is said.</p>}
-                  <ol className="space-y-3">
+                  <ol className="border-b border-line">
                     {plan.excerpts.map((ex, i) => (
-                      <li key={ex.id} className="rounded border border-line p-2" data-testid="excerpt">
+                      <li key={ex.id} className="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2 border-t border-line py-3" data-testid="excerpt">
+                        <span className="font-mono text-sm font-semibold text-ink-soft">{String(i + 1).padStart(2, "0")}</span>
+                        <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-soft">
-                          {filmAt.has(ex.id) && <SeekButton at={filmAt.get(ex.id)!}>{fmtTime(filmAt.get(ex.id)!)}</SeekButton>}
-                          <span>{PURPOSE[ex.purpose] ?? ex.purpose}</span>
+                          {filmAt.has(ex.id) && <SeekButton at={filmAt.get(ex.id)!}>{tc(filmAt.get(ex.id)!)}</SeekButton>}
+                          <span className="font-mono">{tc(ex.sourceOut - ex.sourceIn)}</span>
+                          <span className="inline-flex items-center gap-1 font-semibold uppercase tracking-[0.08em] text-ink"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-night-700" />{PURPOSE[ex.purpose] ?? ex.purpose}</span>
                           {canEdit && <label className="flex items-center gap-1"><input type="radio" name="opening" value={ex.id} defaultChecked={i === 0} /> Opening</label>}
                           {canEdit && <label className="flex items-center gap-1"><input type="checkbox" name={`action-${ex.id}`} value="remove" /> Cut</label>}
                         </div>
@@ -344,6 +375,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
                         ) : (
                           <p className="mt-1">{ex.transcript}</p>
                         )}
+                        </div>
                       </li>
                     ))}
                   </ol>
@@ -362,22 +394,17 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
                       </div>
                     </details>
                   )}
-                  {canEdit && <button className="rounded bg-ink px-3 py-1.5 text-white">Make revised version</button>}
+                  {canEdit && <button className="rounded-full bg-night-900 px-3 py-1.5 text-white">Make revised version</button>}
                 </form>
               )}
             </section>
-          </div>
-
-          <details className={box} data-testid="more">
-            <summary className="cursor-pointer font-medium">More: notes ({openNotes} open), social cards, checked facts, versions</summary>
-
-            <section aria-labelledby="notes" className="mt-4">
-              <h2 id="notes" className="font-serif text-lg">Review notes</h2>
-              {!notes?.length && <p className="mt-1 text-sm text-ink-soft">No notes yet. Add one under the film.</p>}
-              <ul className="mt-2 divide-y divide-line text-sm">
+            <section aria-labelledby="notes" data-testid="notes">
+              <h2 id="notes" className="text-xs font-semibold uppercase tracking-[0.12em]">Notes on this cut</h2>
+              {!notes?.length && <p className="mt-1 text-sm text-ink-soft">No notes yet. Pause the film and add one under it.</p>}
+              <ul className="mt-2 divide-y divide-line border-y border-line text-sm">
                 {(notes ?? []).map((n) => (
                   <li key={n.id} className="flex items-start gap-3 py-2">
-                    <span className="w-12 shrink-0">{n.at_sec != null ? <SeekButton at={Number(n.at_sec)}>{fmtTime(Number(n.at_sec))}</SeekButton> : <span className="text-xs text-ink-soft">general</span>}</span>
+                    <span className="w-16 shrink-0">{n.at_sec != null ? <SeekButton at={Number(n.at_sec)}>{tc(Number(n.at_sec))}</SeekButton> : <span className="text-xs text-ink-soft">general</span>}</span>
                     <span className={n.resolved_at ? "flex-1 text-ink-soft line-through" : "flex-1"}>{n.body} <span className="text-xs text-ink-soft">· {n.author_label}</span></span>
                     {!n.resolved_at && (
                       <form action={resolveNote}>
@@ -390,9 +417,13 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
                 ))}
               </ul>
             </section>
+          </div>
+
+          <details className={box} data-testid="more">
+            <summary className="cursor-pointer font-medium">More: social cards, checked facts, what the cut aims for, versions</summary>
 
             <section aria-labelledby="canva" data-testid="canva-section" className="mt-6 text-sm">
-              <h2 id="canva" className="font-serif text-lg">Social cards</h2>
+              <h2 id="canva" className="font-bold tracking-tight text-lg">Social cards</h2>
               {!canva ? (
                 <p className="mt-1 text-ink-soft">Being prepared after the first cut.</p>
               ) : (
@@ -418,13 +449,13 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
                             <form action={confirmCanva}>
                               <input type="hidden" name="storyId" value={id} />
                               <input type="hidden" name="outputId" value={canva.id} />
-                              <button className="rounded bg-ink px-3 py-1.5 text-white">I have checked the cards: text, crops and quote are right</button>
+                              <button className="rounded-full bg-night-900 px-3 py-1.5 text-white">I have checked the cards: text, crops and quote are right</button>
                             </form>
                           )}
                           <form action={remakeCanva}>
                             <input type="hidden" name="storyId" value={id} />
                             <input type="hidden" name="renderId" value={render!.id} />
-                            <button className="rounded border border-ink px-3 py-1.5">Make the cards again</button>
+                            <button className="rounded-full border border-ink px-3 py-1.5">Make the cards again</button>
                           </form>
                         </div>
                       )}
@@ -441,7 +472,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
                         <input name="value" required maxLength={8} placeholder="Figure, e.g. 40%" aria-label="Figure" className="rounded border border-line px-2 py-1" />
                         <input name="description" required maxLength={26} placeholder="What it measures" aria-label="What it measures" className="rounded border border-line px-2 py-1" />
                         <input name="sourcePeriod" required maxLength={60} placeholder="Source and period" aria-label="Source and period" className="rounded border border-line px-2 py-1" />
-                        <button className="rounded border border-ink px-3 py-1.5 sm:col-span-2">Save and remake the cards</button>
+                        <button className="rounded-full border border-ink px-3 py-1.5 sm:col-span-2">Save and remake the cards</button>
                       </form>
                     </details>
                   )}
@@ -451,14 +482,14 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
 
             {doneFacts.length > 0 && (
               <section className="mt-6 text-sm">
-                <h2 className="font-serif text-lg">Facts already checked</h2>
+                <h2 className="font-bold tracking-tight text-lg">Facts already checked</h2>
                 <ul className="mt-1 space-y-1">{doneFacts.map((f) => <li key={f.id}>“…{f.quote}…” <span className="text-ok">✓ {f.resolution}</span></li>)}</ul>
               </section>
             )}
 
             {rep.planner && (
               <section className="mt-6 text-sm">
-                <h2 className="font-serif text-lg">What this cut is aiming for</h2>
+                <h2 className="font-bold tracking-tight text-lg">What this cut is aiming for</h2>
                 <p className="mt-1"><span className="text-ink-soft">Question:</span> {rep.planner.centralQuestion}</p>
                 <p><span className="text-ink-soft">Angle:</span> {rep.planner.angle}</p>
                 {rep.planner.editorNotes.length > 0 && <ul className="mt-2 list-disc pl-5 text-ink-soft">{rep.planner.editorNotes.map((n) => <li key={n}>{n}</li>)}</ul>}
@@ -466,7 +497,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
             )}
 
             <section aria-labelledby="versions" className="mt-6 text-sm">
-              <h2 id="versions" className="font-serif text-lg">Versions</h2>
+              <h2 id="versions" className="font-bold tracking-tight text-lg">Versions</h2>
               <ol className="mt-1 space-y-2">
                 {(versions ?? []).map((v) => {
                   const rv = (v.report as { revision?: { fromVersion: number; changes: string[]; requestedBy: string } }).revision;
@@ -499,7 +530,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
                         <input type="hidden" name="storyId" value={id} />
                         <input type="hidden" name="itemId" value={f.id} />
                         <input name="resolution" required minLength={10} aria-label="How was this checked?" placeholder="How was it checked? e.g. 'Speaker confirmed 20% by email'" className="w-full rounded border border-line px-2 py-1" />
-                        <button className="rounded border border-ink px-2 py-1">Confirm</button>
+                        <button className="rounded-full border border-ink px-2 py-1">Confirm</button>
                       </form>
                     )}
                   </li>
@@ -517,21 +548,23 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
                   <input type="hidden" name="storyId" value={id} />
                   <input type="hidden" name="renderId" value={render!.id} />
                   <input type="hidden" name="mediaId" value={m.id} />
-                  <input name="name" required maxLength={40} placeholder={`Name (${m.original_name})`} aria-label={`Speaker name for ${m.original_name}`} className="w-full rounded border border-line px-2 py-1" />
+                  <input name="name" required maxLength={40} placeholder="Name, as they agreed" aria-label={`Speaker name for ${m.original_name}`} className="w-full rounded border border-line px-2 py-1" />
                   <input name="role" maxLength={65} defaultValue={m.speaker_role ?? ""} placeholder="Role and organisation" aria-label={`Speaker role for ${m.original_name}`} className="w-full rounded border border-line px-2 py-1" />
-                  <button className="rounded border border-ink px-3 py-1">Save</button>
+                  <button className="rounded-full border border-ink px-3 py-1">Save</button>
                 </form>
               ))}
             </section>
           )}
 
           <section className={box} data-testid="sign-off">
-            <h2 className="font-medium">Sign-off</h2>
+            <h2 className="text-xs font-semibold uppercase tracking-[0.12em]">Sign-off</h2>
             <ol className="mt-3 space-y-2 text-sm">
               {stages.map((s) => (
-                <li key={s} className="flex justify-between">
+                <li key={s} className="flex items-center justify-between gap-2 border-t border-line pt-2">
                   <span>{STAGE_LABEL[s]}</span>
-                  <span className={state.decisions[s] === "approved" ? "text-ok" : state.decisions[s] ? "text-alert" : "text-ink-soft"}>{state.decisions[s] === "approved" ? "Approved" : state.decisions[s] ? "Changes requested" : "Waiting"}</span>
+                  <Chip tone={state.decisions[s] === "approved" ? "ok" : state.decisions[s] ? "alert" : s === nextStage ? (canDecide || (s === "association" && actor.recapEditor) ? "you" : "wait") : "wait"}>
+                    {state.decisions[s] === "approved" ? "Cleared" : state.decisions[s] ? "Changes asked" : s === nextStage ? (canDecide ? "Needs you" : `Waiting on ${s === "association" ? assoc.name : "them"}`) : "Not yet"}
+                  </Chip>
                 </li>
               ))}
             </ol>
@@ -588,8 +621,8 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
                 <label className="sr-only" htmlFor="decision-note">Note</label>
                 <textarea id="decision-note" name="note" rows={2} placeholder="Note (needed when asking for changes)" className="w-full rounded border border-line px-2 py-1 text-sm" />
                 <div className="flex flex-wrap gap-2">
-                  <button name="decision" value="approved" className="rounded bg-ink px-3 py-1.5 text-sm text-white">Approve ({STAGE_LABEL[nextStage]})</button>
-                  <button name="decision" value="changes-requested" className="rounded border border-ink px-3 py-1.5 text-sm">Request changes</button>
+                  <button name="decision" value="approved" className="rounded-full bg-green-500 px-5 py-2.5 text-sm font-semibold text-ink hover:bg-green-600">Approve ({STAGE_LABEL[nextStage]})</button>
+                  <button name="decision" value="changes-requested" className="rounded-full border border-ink px-3 py-1.5 text-sm">Request changes</button>
                 </div>
                 {nextStage === "editorial" && (state.openVerification > 0 || (state.unnamedSpeakers ?? 0) > 0) && (
                   <p className="text-xs text-alert">Before approving: {[state.openVerification > 0 ? `check ${state.openVerification} figure(s)` : "", (state.unnamedSpeakers ?? 0) > 0 ? `name ${state.unnamedSpeakers} speaker(s)` : ""].filter(Boolean).join(" and ")}.</p>
@@ -606,7 +639,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
                   <input type="hidden" name="storyId" value={id} />
                   <input type="hidden" name="renderId" value={render!.id} />
                   <input name="organisation" required placeholder="Organisation name" aria-label="Organisation name" className="w-full rounded border border-line px-2 py-1" />
-                  <button className="rounded border border-ink px-3 py-1.5">Create review link</button>
+                  <button className="rounded-full border border-ink px-3 py-1.5">Create review link</button>
                 </form>
               </details>
             )}
@@ -615,7 +648,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
                 <input type="hidden" name="storyId" value={id} />
                 <input type="hidden" name="renderId" value={render!.id} />
                 <input name="organisation" required placeholder="Organisation name" aria-label="Organisation name" className="min-w-0 flex-1 rounded border border-line px-2 py-1" />
-                <button className="rounded border border-ink px-2 py-1">New link</button>
+                <button className="rounded-full border border-ink px-2 py-1">New link</button>
               </form>
             )}
             {reviewLink && (

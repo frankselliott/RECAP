@@ -14,7 +14,7 @@ export default async function ContributorPage({ params }: { params: Promise<{ to
   if (!ctx) {
     return (
       <main className="mx-auto max-w-lg px-5 py-16">
-        <h1 className="font-serif text-2xl">This link is no longer active</h1>
+        <h1 className="text-2xl font-bold tracking-tight">This link is no longer active</h1>
         <p className="mt-3 text-ink-soft">It may have expired or been replaced. Please ask the person who sent it for a new link.</p>
       </main>
     );

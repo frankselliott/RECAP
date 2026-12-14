@@ -19,3 +19,4 @@ export * from "./canva-registry.js";
 export * from "./canva-content.js";
 export * from "./revise.js";
 export * from "./fit.js";
+export * from "./slate.js";

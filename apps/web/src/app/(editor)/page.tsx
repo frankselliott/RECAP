@@ -75,7 +75,7 @@ export default async function Stories({ searchParams }: { searchParams: Promise<
   return (
     <main>
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <h1 className="font-serif text-3xl">Stories</h1>
+        <h1 className="text-3xl font-bold tracking-tight">Stories</h1>
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <details className="relative">
             <summary className="cursor-pointer rounded border border-line bg-card px-3 py-2">Export</summary>
@@ -90,7 +90,7 @@ export default async function Stories({ searchParams }: { searchParams: Promise<
               </form>
             </div>
           </details>
-          <Link href="/stories/new" className="rounded bg-ink px-4 py-2 font-medium text-white">
+          <Link href="/stories/new" className="rounded-full bg-night-900 px-4 py-2 font-medium text-white">
             New story
           </Link>
         </div>
@@ -104,7 +104,7 @@ export default async function Stories({ searchParams }: { searchParams: Promise<
       {!showAll && (
         <>
           {!!updates.length && (
-            <section aria-labelledby="updates" className="mt-6 rounded-lg border border-line bg-card p-4" data-testid="updates">
+            <section aria-labelledby="updates" className="mt-6 border-t border-line py-4" data-testid="updates">
               <div className="flex items-center justify-between gap-2">
                 <h2 id="updates" className="font-medium">Updates</h2>
                 <form action={markAllRead}><button className="text-xs underline">Mark all as read</button></form>
@@ -121,7 +121,7 @@ export default async function Stories({ searchParams }: { searchParams: Promise<
               const items = week.filter((s) => col.has(s));
               return (
                 <section key={col.title} aria-labelledby={`col-${col.key}`}>
-                  <h2 id={`col-${col.key}`} className="font-serif text-xl">{col.title} <span className="text-base text-ink-soft">({items.length})</span></h2>
+                  <h2 id={`col-${col.key}`} className="text-xl font-bold tracking-tight">{col.title} <span className="text-base text-ink-soft">({items.length})</span></h2>
                   <p className="text-xs text-ink-soft">{col.help}</p>
                   <ul className="mt-3 space-y-3">
                     {items.map((s) => (
@@ -170,14 +170,14 @@ export default async function Stories({ searchParams }: { searchParams: Promise<
             <option value="newest">Newest first</option>
           </select>
         </label>
-        <button className="rounded border border-ink px-3 py-1">Apply</button>
+        <button className="rounded-full border border-ink px-3 py-1">Apply</button>
         {filtered && <Link href="/?view=all" className="py-1 underline">Clear</Link>}
       </form>
 
       {/* Phones: one card per story, with the status and next action visible. */}
       <ul className="mt-4 space-y-3 sm:hidden" data-testid="story-cards">
         {stories.map((s) => (
-          <li key={s.id} className="rounded-lg border border-line bg-card p-3 text-sm [overflow-wrap:anywhere]">
+          <li key={s.id} className="border-t border-line py-3 text-sm [overflow-wrap:anywhere]">
             <Link href={`/stories/${s.id}`} className="font-medium underline-offset-2 hover:underline">{s.title}</Link>
             <p className="text-ink-soft">{s.associations?.name} · {s.priority === "lead" ? "Lead" : "Supporting"} · due {dueLabel(s.due_date)}</p>
             <p className={`mt-1 font-medium ${needsAttention(s.status) ? "text-alert" : ""}`}>{STATUS_LABEL[s.status] ?? s.status}</p>

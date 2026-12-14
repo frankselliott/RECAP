@@ -93,7 +93,7 @@ const MESSAGES: Record<string, string> = {
 };
 
 const field = "mt-1 w-full rounded border border-line bg-card px-3 py-2 text-ink";
-const box = "rounded-lg border border-line bg-card p-5";
+const box = "border-t-2 border-ink pt-4";
 
 export default async function AssociationSettings({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; saved?: string }> }) {
   const { id } = await params;
@@ -119,7 +119,7 @@ export default async function AssociationSettings({ params, searchParams }: { pa
     <main className="max-w-3xl space-y-6">
       <div>
         <Link href="/settings/associations" className="text-sm underline">All associations</Link>
-        <h1 className="mt-1 font-serif text-3xl">{a.name}</h1>
+        <h1 className="mt-1 text-3xl font-bold tracking-tight">{a.name}</h1>
         {a.illustrative && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs">Illustrative: public facts only, not reviewed or endorsed by this organisation</p>}
       </div>
       <p className="text-sm text-ink-soft" data-testid="canva-line">{canvaLine}{canEdit && <> <Link href="/settings/canva" className="underline">Canva settings</Link></>}</p>
@@ -129,7 +129,7 @@ export default async function AssociationSettings({ params, searchParams }: { pa
 
       <form action={saveDetails} className={box}>
         <input type="hidden" name="id" value={id} />
-        <h2 className="font-serif text-xl">Details and call to action</h2>
+        <h2 className="text-xl font-bold tracking-tight">Details and call to action</h2>
         <fieldset disabled={!canEdit} className="mt-3 grid gap-4 sm:grid-cols-2">
           <label className="block text-sm font-medium">Name<input name="name" required defaultValue={a.name} className={field} /></label>
           <label className="block text-sm font-medium">Country<input name="country" defaultValue={a.country ?? ""} className={field} /></label>
@@ -145,7 +145,7 @@ export default async function AssociationSettings({ params, searchParams }: { pa
           <label className="block text-sm font-medium sm:col-span-2">Production notes<textarea name="production_notes" rows={3} defaultValue={a.production_notes ?? ""} className={field} />
             <span className="mt-1 block text-xs font-normal text-ink-soft">Approved notes that every new brief for this association takes into account.</span></label>
         </fieldset>
-        {canEdit && <SubmitButton pending="Saving…" className="mt-4 rounded bg-ink px-4 py-2 text-sm font-medium text-white">Save details</SubmitButton>}
+        {canEdit && <SubmitButton pending="Saving…" className="mt-4 rounded-full bg-night-900 px-4 py-2 text-sm font-medium text-white">Save details</SubmitButton>}
         {canEdit && (
           <p className="mt-4 text-sm text-ink-soft">
             Reviewer accounts: {reviewerAccounts.length ? reviewerAccounts.join(", ") : "none yet"}. {reviewerAccounts.length ? "They sign off in the app." : "Without one, sign-off still works: when a film is ready, the review page lets you email the reviewer emails above and record their answer, marked as recorded on their behalf."}
@@ -156,7 +156,7 @@ export default async function AssociationSettings({ params, searchParams }: { pa
       <form action={saveBrand} className={box} encType="multipart/form-data">
         <input type="hidden" name="id" value={id} />
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-serif text-xl">Brand</h2>
+          <h2 className="text-xl font-bold tracking-tight">Brand</h2>
           <span className="text-xs text-ink-soft">{brandRow ? `Version ${brandRow.version}` : "No brand yet"}</span>
         </div>
         <fieldset disabled={!canEdit} className="mt-3 grid gap-4 sm:grid-cols-2">
@@ -182,7 +182,7 @@ export default async function AssociationSettings({ params, searchParams }: { pa
           </div>
         </fieldset>
         <p className="mt-3 text-xs text-ink-soft">Use only branding the association has supplied or approved. Saving makes a new version; films already made keep theirs.</p>
-        {canEdit && <SubmitButton pending="Saving…" className="mt-4 rounded bg-ink px-4 py-2 text-sm font-medium text-white">Save brand</SubmitButton>}
+        {canEdit && <SubmitButton pending="Saving…" className="mt-4 rounded-full bg-night-900 px-4 py-2 text-sm font-medium text-white">Save brand</SubmitButton>}
       </form>
     </main>
   );

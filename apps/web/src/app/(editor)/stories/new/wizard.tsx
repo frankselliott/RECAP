@@ -11,6 +11,24 @@ type Capture = "guided-phone" | "film-crew";
 type Answers = { story: string; audience: string; outcome: string; speaker: string; place: string; due: string; sensitivities: string };
 type QKey = keyof Answers;
 
+/** A human headline to start from; the editor can rewrite it. Never an internal label. */
+function suggestHeadline(org: OrganisationProfile, idea: string, picked: Array<{ name: string }>): string {
+  const what = picked.length ? picked.map((p) => p.name.toLowerCase()).join(" and ") : "clean energy";
+  const c = org.country;
+  const h: Record<string, string> = {
+    milestone: `A milestone for ${what} in ${c}`,
+    customer: `What ${what} changed for one customer in ${org.city}`,
+    people: `The people building ${c}'s clean energy workforce`,
+    partnership: `Working across borders on ${what} in ${c}`,
+    barrier: `What's holding back ${what} in ${c}`,
+    first: `A first for ${c}: ${what}`,
+    community: `What ${what} means for a community in ${c}`,
+    explainer: `${c}'s energy rules are changing. Here's what it means`,
+  };
+  const t = h[idea] ?? `A clean energy story from ${c}`;
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
 const STEPS = ["You are", "Organisation", "Create", "Story", "Filming", "Questions", "Check"] as const;
 const Q = 5;
 const CHECK = 6;
@@ -112,6 +130,8 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
     setStep(Q);
   };
   const a = answers ?? guesses;
+  const [headlineEdit, setHeadlineEdit] = useState<string | null>(null);
+  const headline = headlineEdit ?? (org && idea ? suggestHeadline(org, idea, picked) : "");
   const missing: string[] = [];
   if (!role) missing.push("Who you are");
   if (!org) missing.push("Organisation");
@@ -124,7 +144,7 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
   const ready = missing.length === 0;
   const payload =
     org && a && capture && role && idea
-      ? JSON.stringify({ idempotencyKey, role, organisation: org.key, outputs, idea, products, capture, interviewLanguage: lang || org.language.code, answers: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v.trim() || undefined])) })
+      ? JSON.stringify({ idempotencyKey, role, headline: headline.trim() || undefined, organisation: org.key, outputs, idea, products, capture, interviewLanguage: lang || org.language.code, answers: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v.trim() || undefined])) })
       : "";
   const langLabel = org ? (lang === "en" ? "English" : `${org.language.name} (${org.language.local})`) : "";
   const outNames = outputOpts.filter((o) => outputs.includes(o.id)).map((o) => o.name);
@@ -343,6 +363,10 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
           <section className="mt-6" aria-labelledby="h-check">
             <h1 id="h-check" className={H1}>Check, then make the brief</h1>
             <p className="mt-2 text-ink-soft">Everything below goes into the brief. You can edit the brief itself on the next screen.</p>
+            <label className="mt-6 block text-sm font-semibold" htmlFor="headline">Headline
+              <span className="block font-normal text-ink-soft">What a reader would see. A suggestion to start from: make it yours.</span>
+            </label>
+            <input id="headline" data-testid="headline" value={headline} maxLength={110} onChange={(e) => setHeadlineEdit(e.target.value)} className="mt-2 w-full border-0 border-b-2 border-ink bg-transparent px-0 py-2 text-xl font-bold tracking-tight focus:border-green-700 focus:outline-none" />
             <dl className="mt-6 divide-y divide-line border-y border-line bg-card text-sm">
               {[
                 ["Acting as", member ? "A member organisation" : "RECAP team", 0],

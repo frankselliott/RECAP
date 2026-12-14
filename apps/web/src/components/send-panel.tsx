@@ -20,11 +20,11 @@ export function SendPanel(p: { url: string; message: string; qrSvg: string; prin
         <textarea readOnly rows={5} value={p.message} className="mt-1 w-full rounded border border-line bg-card px-2 py-1 text-sm text-ink" />
       </label>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => copy("message")} className="rounded bg-ink px-3 py-1.5 text-white">{copied === "message" ? "Copied ✓" : "Copy message"}</button>
-        <a href={wa} target="_blank" rel="noreferrer noopener" className="rounded border border-ink px-3 py-1.5">WhatsApp</a>
-        <a href={mail} className="rounded border border-ink px-3 py-1.5">Email</a>
-        <button type="button" onClick={() => copy("link")} className="rounded border border-ink px-3 py-1.5">{copied === "link" ? "Link copied ✓" : "Copy link only"}</button>
-        <a href={p.printHref} target="_blank" rel="noreferrer" className="rounded border border-ink px-3 py-1.5">Printable brief</a>
+        <button type="button" onClick={() => copy("message")} className="rounded-full bg-night-900 px-3 py-1.5 text-white">{copied === "message" ? "Copied ✓" : "Copy message"}</button>
+        <a href={wa} target="_blank" rel="noreferrer noopener" className="rounded-full border border-ink px-3 py-1.5">WhatsApp</a>
+        <a href={mail} className="rounded-full border border-ink px-3 py-1.5">Email</a>
+        <button type="button" onClick={() => copy("link")} className="rounded-full border border-ink px-3 py-1.5">{copied === "link" ? "Link copied ✓" : "Copy link only"}</button>
+        <a href={p.printHref} target="_blank" rel="noreferrer" className="rounded-full border border-ink px-3 py-1.5">Printable brief</a>
       </div>
       <figure className="flex items-center gap-3">
         <div className="w-28 shrink-0 rounded bg-white p-1" dangerouslySetInnerHTML={{ __html: p.qrSvg }} />
