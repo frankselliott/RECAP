@@ -49,6 +49,28 @@ describe("template brief (no AI)", () => {
     expect(remote.brief.shots.find((s) => s.shotType === "wide-establishing")!.status).toBe("helpful");
     expect(remote.brief.shots.some((s) => s.shotType === "document-graphic")).toBe(true);
   });
+  it("fits the shots and questions to the story, using only the commissioner's words", async () => {
+    const winery = { ...req, whatIsHappening: "A winery battery keeps a cool room running through evening peak pricing." };
+    const { brief } = await new TemplateBriefGenerator().generate(winery);
+    const shotText = brief.shots.map((s) => s.whatToFilm).join(" ");
+    expect(shotText).toMatch(/battery/);
+    expect(shotText).toMatch(/cool room/);
+    expect(shotText).toMatch(/the winery/);
+    expect(shotText).toMatch(/evening peak/);
+    const questions = brief.interviewQuestions.map((q) => [q.question, ...q.followUps].join(" ")).join(" ");
+    expect(questions).toMatch(/the battery and the cool room/);
+    expect(questions).not.toMatch(/clean energy/);
+    // Nothing that isn't in the request: no brand, no figure, no invented equipment.
+    expect(shotText).not.toMatch(/solar|inverter|\d/);
+    // A different story gets different shot cards.
+    const other = (await new TemplateBriefGenerator().generate(req)).brief.shots.map((s) => s.whatToFilm).join(" ");
+    expect(other).not.toEqual(shotText);
+    expect(other).toMatch(/rooftop solar/);
+  });
+  it("stays generic when the request names nothing it recognises", async () => {
+    const { brief } = await new TemplateBriefGenerator().generate({ ...req, whatIsHappening: "Something interesting is happening with a member." });
+    expect(brief.shots.find((s) => s.shotType === "infrastructure")!.whatToFilm).toBe(SHOT_LIBRARY.infrastructure.whatToFilm);
+  });
   it("refuses formats that are configured but not developed", async () => {
     await expect(new TemplateBriefGenerator().generate({ ...req, format: "policy-explainer" })).rejects.toThrow(/not yet developed/);
   });

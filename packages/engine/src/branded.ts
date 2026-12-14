@@ -153,8 +153,16 @@ export async function produceBranded(i: BrandedInput): Promise<BrandedOutputs> {
   const disclosure =
     film.method === "canva"
       ? "Edited by Story Studio (FFmpeg); branded and exported in Canva."
-      : `Edited and branded by Story Studio with FFmpeg from the association's confirmed brand profile${film.fallbackReason ? ` (Canva not used: ${film.fallbackReason})` : ""}.`;
+      : `Edited and branded by Story Studio with FFmpeg from the association's confirmed brand profile${film.fallbackReason ? `; Canva was not used for the film (${canvaNote(film.fallbackReason)})` : ""}.`;
   const out: BrandedOutputs = { film, thumbnail, disclosure };
   await writeFile(join(i.outDir, "branded-outputs.json"), JSON.stringify(out, null, 2));
   return out;
+}
+
+/** The disclosure is published with the film: known reasons in plain words, anything else generic. */
+function canvaNote(reason: string): string {
+  if (/no canva video template/i.test(reason)) return "no Canva video template is set up for this association";
+  if (/not been tested and confirmed/i.test(reason)) return "its Canva video template has not been checked by a person yet";
+  if (/not connected/i.test(reason)) return "Canva is not connected";
+  return "the Canva version did not pass the automatic checks";
 }

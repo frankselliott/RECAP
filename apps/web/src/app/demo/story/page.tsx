@@ -68,6 +68,13 @@ export default async function DemoStoryPage() {
             </li>
           ))}
         </ul>
+        {b.evidenceRequirements.length > 0 && (
+          <>
+            <h3 className="mt-6 font-medium">Facts to check before publication</h3>
+            <p className="mt-1 text-sm text-ink-soft">Includes the facts the association supplied with its request. The fact check below compares the interview with these.</p>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-soft">{b.evidenceRequirements.map((e, i) => <li key={i}>{e}</li>)}</ul>
+          </>
+        )}
         {b.uncertainties.length > 0 && (
           <>
             <h3 className="mt-6 font-medium">What the brief said was unknown</h3>
@@ -96,6 +103,7 @@ export default async function DemoStoryPage() {
       <section aria-labelledby="review" className="rounded-lg border border-line bg-card p-5">
         <h2 id="review" className="font-serif text-2xl">3. Fact check, versions and approvals</h2>
         <h3 className="mt-4 font-medium">Fact check</h3>
+        <p className="mt-1 text-sm text-ink-soft">Times here are positions in the original interview recording. The story sheet below uses positions in the finished film.</p>
         {d.verification.length === 0 ? (
           <p className="mt-1 text-sm text-ink-soft">Nothing needed checking.</p>
         ) : (
@@ -103,7 +111,7 @@ export default async function DemoStoryPage() {
             {d.verification.map((v, i) => (
               <li key={i} className="rounded border-l-4 border-ochre bg-paper p-3">
                 <p>{v.message}</p>
-                <p className="mt-1 text-ink-soft">Said at {fmtSec(v.at_sec)}: “{v.quote}”</p>
+                <p className="mt-1 text-ink-soft">Said {fmtSec(v.at_sec)} into the source interview recording (not the film): “{v.quote}”</p>
                 {v.resolution && <p className="mt-1 text-ok">Confirmed by an editor: {v.resolution}</p>}
               </li>
             ))}

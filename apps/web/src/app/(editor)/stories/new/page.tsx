@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
+import { SubmitButton } from "@/components/submit-button";
 import { FORMATS } from "@studio/engine";
 import { StoryRequestSchema } from "@studio/core";
 import { briefGenerator } from "@/lib/briefgen";
@@ -8,8 +10,14 @@ async function createStory(form: FormData) {
   "use server";
   const { sb, user } = await requireUser();
   const assocId = String(form.get("associationId"));
+  // A repeat submit (double click, back and resubmit) opens the story the first submit made.
+  const key = String(form.get("idempotencyKey") ?? "");
+  const idempotencyKey = /^[0-9a-f-]{36}$/.test(key) ? key : null;
+  const existing = async () => (idempotencyKey ? (await sb.from("stories").select("id").eq("created_by", user.id).eq("idempotency_key", idempotencyKey).maybeSingle()).data : null);
+  const before = await existing();
+  if (before) redirect(`/stories/${before.id}`);
   // RLS: the person can only read associations they may work with.
-  const { data: assoc } = await sb.from("associations").select("id, name, production_notes, illustrative").eq("id", assocId).single();
+  const { data: assoc } = await sb.from("associations").select("id, name, production_notes, illustrative, default_currency").eq("id", assocId).single();
   if (!assoc) redirect("/stories/new?error=association");
   const opt = (k: string) => (String(form.get(k) ?? "").trim() || undefined);
   const parsed = StoryRequestSchema.safeParse({
@@ -34,9 +42,13 @@ async function createStory(form: FormData) {
   const title = String(form.get("title") || req.whatIsHappening.split(/[.!?]/)[0]).slice(0, 120);
   const { data: story, error } = await sb
     .from("stories")
-    .insert({ association_id: assoc.id, title, format: req.format, entry_point: req.entryPoint, capture_method: req.captureMethod, request: req, due_date: req.targetDate, responsible: opt("responsible"), priority: form.get("priority") === "lead" ? "lead" : "supporting", illustrative: assoc.illustrative, created_by: user.id, next_action: "Review and approve the brief" })
+    .insert({ association_id: assoc.id, title, format: req.format, entry_point: req.entryPoint, capture_method: req.captureMethod, request: req, due_date: req.targetDate, responsible: opt("responsible"), priority: form.get("priority") === "lead" ? "lead" : "supporting", illustrative: assoc.illustrative, created_by: user.id, idempotency_key: idempotencyKey, currency: assoc.default_currency, next_action: "Review and approve the brief" })
     .select("id")
     .single();
+  if (error?.code === "23505") {
+    const dup = await existing();
+    if (dup) redirect(`/stories/${dup.id}`);
+  }
   if (error || !story) redirect("/stories/new?error=save");
   const { brief, generator, model } = await briefGenerator().generate(req);
   await sb.from("briefs").insert({ story_id: story.id, version: 1, content: brief, generator, model });
@@ -56,6 +68,7 @@ export default async function NewStory({ searchParams }: { searchParams: Promise
       <p className="mt-2 text-ink-soft">Five things are needed. Everything else is optional and makes the brief better.</p>
       {error && <p className="mt-4 rounded bg-alert-soft p-3 text-sm">Please check the required fields.</p>}
       <form action={createStory} className="mt-6 space-y-5">
+        <input type="hidden" name="idempotencyKey" value={randomUUID()} />
         <label className="block text-sm font-medium">
           Association
           <select name="associationId" required className={field}>
@@ -154,7 +167,8 @@ export default async function NewStory({ searchParams }: { searchParams: Promise
             </label>
           </div>
         </details>
-        <button className="rounded bg-ink px-5 py-2.5 font-medium text-white">Create story and draft the brief</button>
+        <SubmitButton pending="Drafting the brief…" className="rounded bg-ink px-5 py-2.5 font-medium text-white disabled:opacity-60">Create story and draft the brief</SubmitButton>
+        <p className="text-xs text-ink-soft">Drafting the brief can take up to half a minute.</p>
       </form>
     </main>
   );

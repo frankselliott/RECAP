@@ -226,14 +226,14 @@ export function ContributorAssignment(p: {
   // Inside the demo page the layout already provides <main>.
   const Root = p.simulate ? "div" : "main";
   return (
-    <Root className="mx-auto max-w-xl pb-28">
-      <header className="px-5 pt-6 pb-5" style={{ borderTop: `6px solid ${p.brandColour}` }}>
+    <Root className="mx-auto max-w-xl pb-32">
+      <header className="px-5 pt-6 pb-5 [@media(max-height:700px)]:pt-3 [@media(max-height:700px)]:pb-3" style={{ borderTop: `6px solid ${p.brandColour}` }}>
         <p className="text-sm font-medium text-ink-soft">{p.associationName}</p>
-        <h1 className="mt-1 font-serif text-[1.7rem] leading-tight">{p.title}</h1>
+        <h1 className="mt-1 font-serif text-[1.7rem] leading-tight [@media(max-height:700px)]:text-xl">{p.title}</h1>
         {p.illustrative && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs font-medium">Illustrative demonstration assignment</p>}
-        {p.simulate && <p className="mt-2 rounded border border-ochre bg-ochre-soft p-2 text-xs">Simulated demo: pick any video or photo to see what a contributor sees. Nothing is uploaded, stored or processed; files stay on this device.</p>}
-        <p className="mt-3 text-[15px] leading-relaxed text-ink-soft">{p.summary}</p>
-        <div className="mt-4" aria-live="polite">
+        {p.simulate && <p className="mt-2 rounded border border-ochre bg-ochre-soft p-2 text-xs [@media(max-height:700px)]:p-1.5">Simulated demo: pick any video or photo to see what a contributor sees. Nothing is uploaded, stored or processed; files stay on this device.</p>}
+        <p className="mt-3 text-[15px] leading-relaxed text-ink-soft [@media(max-height:700px)]:mt-2 [@media(max-height:700px)]:line-clamp-2 [@media(max-height:700px)]:text-sm">{p.summary}</p>
+        <div className="mt-4 [@media(max-height:700px)]:mt-2" aria-live="polite">
           <div className="flex justify-between text-sm">
             <span className="font-medium">What to film</span>
             <span>
@@ -274,7 +274,7 @@ export function ContributorAssignment(p: {
             <li key={s}>{s}</li>
           ))}
         </ul>
-        <label className="mt-4 flex items-start gap-3 text-sm">
+        <label id="consent" className="mt-4 flex scroll-mt-4 items-start gap-3 text-sm">
           <input type="checkbox" className="mt-1 size-5 accent-ink" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
           <span>Everyone filmed has agreed, and {p.associationName} may process this footage to make the story.</span>
         </label>
@@ -288,11 +288,16 @@ export function ContributorAssignment(p: {
         {submit.state === "already" && <p className="mt-3 rounded bg-ok-soft p-3 text-sm">This footage is already being made into a first cut. Add a new take first if you want to change something.</p>}
       </section>
 
-      <div className="fixed inset-x-0 bottom-0 border-t border-line bg-paper/95 p-3 backdrop-blur">
+      <div className="fixed inset-x-0 bottom-0 border-t border-line bg-paper/95 p-3 backdrop-blur [@media(max-height:700px)]:p-2">
         <div className="mx-auto max-w-xl">
-          <button disabled={!consent || uploading || submit.state === "sending"} onClick={finish} className="w-full rounded-lg bg-ink py-3.5 text-base font-medium text-white disabled:opacity-40">
+          <button disabled={!consent || uploading || submit.state === "sending"} onClick={finish} aria-describedby="finish-why" className="w-full rounded-lg bg-ink py-3.5 text-base font-medium text-white disabled:opacity-40 [@media(max-height:700px)]:py-2.5">
             {uploading ? "Uploading… keep this page open" : submit.state === "sending" ? "Sending…" : "I've finished"}
           </button>
+          {!consent && !uploading && submit.state !== "started" && (
+            <p id="finish-why" className="mt-1 text-center text-xs text-ink-soft">
+              To finish, <a href="#consent" className="underline">tick the consent box</a> under &ldquo;Before you finish&rdquo;.
+            </p>
+          )}
         </div>
       </div>
     </Root>

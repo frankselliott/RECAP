@@ -184,7 +184,14 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
   const { data: story } = await sb.from("stories").select("id, title, status, illustrative, associations(name)").eq("id", id).maybeSingle();
   if (!story) notFound();
   const state = await loadReviewState(sb, id);
-  if (!state.renderId) return <main className={box}>No first cut yet. <Link href={`/stories/${id}`} className="underline">Back to the story</Link></main>;
+  if (!state.renderId)
+    return (
+      <main className={box}>
+        <h1 className="font-serif text-2xl">Review</h1>
+        <p className="mt-2">There's no first cut to review yet. It appears here as soon as one is made.</p>
+        <Link href={`/stories/${id}`} className="mt-3 inline-block underline">Back to the story</Link>
+      </main>
+    );
   const { data: render } = await sb.from("renders").select("id, version, method, report, created_at").eq("id", state.renderId).single();
   const rep = render!.report as { status: string; files?: Record<string, string>; disclosure?: string; planner?: { planner: string; model?: string; editorNotes: string[]; centralQuestion: string; angle: string } };
   if (rep.status !== "rendered") return <main className={box}>The latest first cut did not render: {(rep as { needs?: string[] }).needs?.join(" ")} <Link href={`/stories/${id}`} className="underline">Back</Link></main>;

@@ -5,13 +5,13 @@ import { demoFile, loadDemo } from "@/lib/demo";
 export const metadata: Metadata = { title: "Experience the workflow" };
 export const dynamic = "force-static";
 
-const STEPS = [
-  { n: 1, who: "Association or RECAP editor", what: "Describes the story idea in a short form. Story Studio writes a brief: central question, interview questions and only the shots the story needs. An editor approves it." },
+const STEPS: { n: number; who: string; what: string; see?: [string, string] }[] = [
+  { n: 1, who: "Association or RECAP editor", what: "Describes the story idea in a short form. Story Studio writes a brief: central question, interview questions and only the shots the story needs. An editor approves it.", see: ["brief", "See the brief"] },
   { n: 2, who: "Member on site, on a phone", what: "Opens a private link (no app, no account). Each shot comes with a diagram, how long to film, and why it matters. Uploads resume after a dropped signal. Each clip is checked for length, sound and light straight away." },
-  { n: 3, who: "Story Studio, automatically", what: "Transcribes the interview, picks complete statements that answer the central question, lays supporting shots over the words they illustrate, and renders branded landscape and vertical films with captions. Anything the speaker says that conflicts with the brief is flagged." },
-  { n: 4, who: "RECAP editor", what: "Watches the first cut, leaves timecoded notes, confirms flagged facts, and makes focused fixes (a misheard word, a speaker's name, a weak opening) without anyone filming again." },
-  { n: 5, who: "Association reviewer, then the featured organisation", what: "Each approves the same version in order. The featured organisation uses its own expiring link and needs no account. A change sends it back." },
-  { n: 6, who: "Association", what: "Downloads the package: films, subtitles, story sheet, written story and social post drafts in the speaker's own words. Nothing is posted automatically." },
+  { n: 3, who: "Story Studio, automatically", what: "Transcribes the interview, picks complete statements that answer the central question, lays supporting shots over the words they illustrate, and renders branded landscape and vertical films with captions. Anything the speaker says that conflicts with the brief is flagged.", see: ["film", "Watch the film"] },
+  { n: 4, who: "RECAP editor", what: "Watches the first cut, leaves timecoded notes, confirms flagged facts, and makes focused fixes (a misheard word, a speaker's name, a weak opening) without anyone filming again.", see: ["review", "See the fact check and versions"] },
+  { n: 5, who: "Association reviewer, then the featured organisation", what: "Each approves the same version in order. The featured organisation uses its own expiring link and needs no account. A change sends it back.", see: ["review", "See the approvals"] },
+  { n: 6, who: "Association", what: "Downloads the package: films, subtitles, story sheet, written story and social post drafts in the speaker's own words. Nothing is posted automatically.", see: ["package", "See the package"] },
 ];
 
 export default async function Workflow() {
@@ -21,10 +21,10 @@ export default async function Workflow() {
       <header>
         <p className="text-xs font-medium uppercase tracking-wide text-ochre-ink">Simulated · nothing is uploaded or processed</p>
         <h1 className="mt-1 font-serif text-3xl">Experience the workflow</h1>
-        <p className="mt-2 max-w-2xl text-ink-soft">Six steps from idea to package. Try step 2 yourself on your phone; the other steps link to the completed example made by the same pipeline.</p>
+        <p className="mt-2 max-w-2xl text-ink-soft">Six steps from idea to package. Try step 2 yourself on your phone. Each of the other steps links to that part of the completed example, made by the same pipeline.</p>
       </header>
 
-      <section aria-labelledby="phone" className="grid items-center gap-6 rounded-lg border border-line bg-card p-5 md:grid-cols-[1fr_260px]">
+      <section aria-labelledby="phone" className="grid items-start gap-6 rounded-lg border border-line bg-card p-5 md:grid-cols-[1fr_260px]">
         <div>
           <h2 id="phone" className="font-serif text-2xl">Try the contributor&apos;s phone assignment</h2>
           <p className="mt-2 text-ink-soft">This is the real screen a member gets, with uploads switched off. Pick any video or photo from your phone: you&apos;ll see progress, the automatic check and the &ldquo;finished&rdquo; step. Your files stay on your device.</p>
@@ -46,6 +46,11 @@ export default async function Workflow() {
               <div>
                 <p className="font-medium">{s.who}</p>
                 <p className="mt-1 text-sm text-ink-soft">{s.what}</p>
+                {s.see ? (
+                  <Link href={`/demo/story#${s.see[0]}`} className="mt-2 inline-block text-sm underline">{s.see[1]} →</Link>
+                ) : (
+                  <Link href="/demo/workflow/contributor" className="mt-2 inline-block text-sm underline">Try it yourself →</Link>
+                )}
               </div>
             </li>
           ))}

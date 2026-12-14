@@ -28,7 +28,7 @@ const APP = process.env.APP_URL ?? "http://localhost:3000";
     await p.fill('input[name="email"]', "editor@example.test");
     await p.fill('input[name="password"]', "demo-password-change-me");
     await Promise.all([p.waitForURL(APP + "/"), p.click('button:has-text("Sign in")')]);
-    for (const u of ["/", "/stories/new", `/stories/${sid}`, `/stories/${sid}/review`, "/settings/canva"]) await audit(ed, u, label);
+    for (const u of ["/", "/stories/new", `/stories/${sid}`, `/stories/${sid}/review`, "/settings/canva", "/settings/associations"]) await audit(ed, u, label);
   }
   console.log(out.join("\n") || "no violations");
   await b.close();

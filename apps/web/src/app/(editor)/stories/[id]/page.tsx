@@ -6,6 +6,8 @@ import { assessReadiness, enqueueFirstCut } from "@studio/core";
 import { adminClient } from "@/lib/supabase/admin";
 import { requireUser } from "@/lib/supabase/server";
 import { newLinkToken } from "@/lib/tokens";
+import { StageHeader, nextStep } from "@/components/story-stage";
+import { SubmitButton } from "@/components/submit-button";
 
 async function approveBrief(form: FormData) {
   "use server";
@@ -86,10 +88,10 @@ async function saveTracking(form: FormData) {
     const v = String(form.get(k) ?? "").trim();
     return v === "" ? null : Math.max(0, Number(v));
   };
-  const currency = String(form.get("currency") ?? "USD").trim().toUpperCase();
+  const currency = String(form.get("currency") ?? "").trim().toUpperCase();
   const { error } = await sb
     .from("stories")
-    .update({ currency: /^[A-Z]{3}$/.test(currency) ? currency : "USD", budget_agreed: num("budget_agreed"), contractor_committed: num("contractor_committed"), spend_actual: num("spend_actual"), processing_spend: num("processing_spend"), contributor_hours: num("contributor_hours"), editorial_hours: num("editorial_hours"), published_on: String(form.get("published_on") || "") || null })
+    .update({ ...(/^[A-Z]{3}$/.test(currency) ? { currency } : {}), budget_agreed: num("budget_agreed"), contractor_committed: num("contractor_committed"), spend_actual: num("spend_actual"), processing_spend: num("processing_spend"), contributor_hours: num("contributor_hours"), editorial_hours: num("editorial_hours"), published_on: String(form.get("published_on") || "") || null })
     .eq("id", storyId);
   redirect(`/stories/${storyId}${error ? "?error=tracking" : ""}`);
 }
@@ -102,6 +104,16 @@ async function addOutcome(form: FormData) {
   const { error } = await sb.from("story_outcomes").insert({ story_id: storyId, kind: String(form.get("kind")), count: Math.max(1, Number(form.get("count") || 1)), note, reported_by: String(form.get("reported_by") ?? "").trim() || user.email || "Unknown", created_by: user.id });
   redirect(`/stories/${storyId}${error ? "?error=outcome" : ""}`);
 }
+
+const TRACKING_FIELDS = [
+  ["budget_agreed", "Agreed budget", "money", "What the association agreed to spend on this story.", "number"],
+  ["contractor_committed", "Contractor commitments", "money", "Fees promised to a film crew or freelancer, paid or not.", "number"],
+  ["spend_actual", "Actual spend", "money", "Money actually paid out so far.", "number"],
+  ["processing_spend", "Processing spend", "money", "Transcription, AI and hosting costs for this story.", "number"],
+  ["contributor_hours", "Local contributor hours", "hours", "Time the association's people spent filming and reviewing.", "number"],
+  ["editorial_hours", "Central editorial hours", "hours", "Time RECAP editors spent on the brief, review and package.", "number"],
+  ["published_on", "Published on", "", "The date the story first went out.", "date"],
+] as const;
 
 const OUTCOME_LABEL: Record<string, string> = { "membership-enquiry": "Membership enquiry", "policy-engagement": "Policy engagement", "business-conversation": "Business conversation", "media-pickup": "Media pick-up", other: "Other" };
 
@@ -120,6 +132,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
   const { data: media } = await sb.from("media").select("id, original_name, role, status, check_report, classification, size_bytes").eq("story_id", id).neq("status", "replaced").order("created_at");
   const { data: jobs } = await sb.from("renders").select("id, version, method, report, created_at").eq("story_id", id).order("version", { ascending: false });
   const readiness = approved ? await assessReadiness(sb, id) : null;
+  const latestRendered = (jobs ?? []).some((r) => (r.report as { status?: string }).status === "rendered");
   const { data: outcomes } = await sb.from("story_outcomes").select("id, kind, count, note, reported_by, reported_on").eq("story_id", id).order("reported_on", { ascending: false });
 
   return (
@@ -130,6 +143,23 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
           <h1 className="font-serif text-3xl">{story.title}</h1>
           {story.illustrative && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs">Illustrative demonstration</p>}
         </div>
+
+        <StageHeader status={story.status} />
+        {(() => {
+          const step = nextStep({ id, status: story.status, nextAction: story.next_action, hasCut: latestRendered, missing: readiness?.missingEssential.map((r) => SHOT_LIBRARY[r.shotType as ShotTypeId].title) ?? [] });
+          return (
+            <section className="flex flex-wrap items-center gap-3 rounded-lg border border-ink bg-card p-4" aria-label="Next action" data-testid="next-action">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs uppercase tracking-wide text-ink-soft">Next action</p>
+                <p className="font-medium">{step.label}</p>
+                {step.detail && <p className="text-sm text-ink-soft">{step.detail}</p>}
+              </div>
+              {/* In-page anchors are plain links: a client-side hash change stops the next server action redirect from refreshing the page. */}
+              {step.href?.startsWith("#") && <a href={step.href} className="rounded bg-ink px-4 py-2 text-sm font-medium text-white">{step.button}</a>}
+              {step.href && !step.href.startsWith("#") && <Link href={step.href} className="rounded bg-ink px-4 py-2 text-sm font-medium text-white">{step.button}</Link>}
+            </section>
+          );
+        })()}
 
         {story.status === "failed" && (
           <section role="alert" className="rounded-lg border border-alert bg-alert-soft p-4 text-sm" data-testid="failed-banner">
@@ -143,8 +173,8 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
           </section>
         )}
 
-        <section className={box}>
-          <div className="flex items-center justify-between">
+        <section id="brief" className={`${box} scroll-mt-4`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-serif text-xl">Production brief</h2>
             <span className="text-xs text-ink-soft">
               v{briefRow!.version} · {briefRow!.generator === "template" ? "format template (no AI)" : `drafted by ${briefRow!.model ?? "AI"}`} · {approved ? "approved" : "not yet approved"}
@@ -169,6 +199,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
                 <div className="shot-diagram" dangerouslySetInnerHTML={{ __html: SHOT_LIBRARY[s.shotType as ShotTypeId].diagram }} />
                 <div>
                   <p className="font-medium">{SHOT_LIBRARY[s.shotType as ShotTypeId].title} <span className="font-normal text-ink-soft">· {s.status}</span></p>
+                  <p>{s.whatToFilm}</p>
                   <p className="text-ink-soft">{s.editorialPurpose}</p>
                 </div>
               </li>
@@ -182,13 +213,13 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
           {!approved && (
             <form action={approveBrief} className="mt-5">
               <input type="hidden" name="briefId" value={briefRow!.id} />
-              <button className="rounded bg-ink px-4 py-2 text-sm font-medium text-white">Approve brief</button>
+              <SubmitButton pending="Approving…" className="rounded bg-ink px-4 py-2 text-sm font-medium text-white disabled:opacity-60">Approve brief</SubmitButton>
             </form>
           )}
         </section>
 
         {approved && readiness && (
-          <section className={box}>
+          <section id="material" className={`${box} scroll-mt-4`}>
             <h2 className="font-serif text-xl">Material</h2>
             {error === "missing" && <p className="mt-2 text-sm text-alert">Essential shots are still missing.</p>}
             <ul className="mt-3 divide-y divide-line text-sm">
@@ -198,9 +229,11 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
                   <span className="font-medium">{SHOT_LIBRARY[r.shotType as ShotTypeId].title}</span>
                   <span className="text-ink-soft">{r.status}{r.waived ? " · waived" : ""} · {r.mediaIds.length} clip(s)</span>
                   {!r.satisfied && r.status === "essential" && (
-                    <form action={waiveShot} className="ml-auto flex gap-2">
+                    <form action={waiveShot} className="flex w-full flex-wrap items-end gap-2 sm:ml-auto sm:w-auto">
                       <input type="hidden" name="requirementId" value={r.id} />
-                      <input name="reason" placeholder="Reason to waive or substitute" required className="w-56 rounded border border-line px-2 py-1" />
+                      <label className="text-xs text-ink-soft">Reason to waive or substitute
+                        <input name="reason" required className="mt-0.5 block w-56 max-w-full rounded border border-line px-2 py-1 text-sm text-ink" />
+                      </label>
                       <button className="rounded border border-ink px-2 py-1">Waive</button>
                     </form>
                   )}
@@ -222,14 +255,21 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
             </ul>
             <form action={startFirstCut} className="mt-4">
               <input type="hidden" name="storyId" value={id} />
-              <button disabled={!readiness.technicallyComplete} className="rounded border border-ink px-3 py-1.5 text-sm disabled:opacity-40">Make first cut now</button>
-              <span className="ml-3 text-xs text-ink-soft">Normally starts automatically when the contributor finishes.</span>
+              <SubmitButton pending="Starting…" disabled={!readiness.technicallyComplete} aria-describedby="first-cut-why" className="rounded border border-ink px-3 py-1.5 text-sm disabled:opacity-40">Make first cut now</SubmitButton>
+              <p id="first-cut-why" className="mt-2 text-xs text-ink-soft" data-testid="first-cut-why">
+                {readiness.technicallyComplete
+                  ? "Normally starts automatically when the contributor finishes."
+                  : [
+                      readiness.missingEssential.length ? `Can't start yet. Still missing: ${readiness.missingEssential.map((r) => SHOT_LIBRARY[r.shotType as ShotTypeId].title).join(", ")}. Upload them or waive them above.` : "",
+                      readiness.pendingChecks ? `${readiness.pendingChecks} file(s) still being checked.` : "",
+                    ].filter(Boolean).join(" ") || "Can't start yet."}
+              </p>
             </form>
           </section>
         )}
 
         {(jobs ?? []).length > 0 && (
-          <section className={box}>
+          <section id="first-cut" className={`${box} scroll-mt-4`}>
             <h2 className="font-serif text-xl">First cut</h2>
             {(jobs ?? []).map((r) => {
               const rep = r.report as { status: string; needs?: string[]; planner?: { planner: string; editorNotes: string[] }; disclosure?: string };
@@ -248,7 +288,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
 
       <aside className="space-y-4">
         {approved && (
-          <section className={box}>
+          <section id="share" className={`${box} scroll-mt-4`}>
             <h2 className="font-medium">Share the brief</h2>
             {newLink && (
               <div className="mt-3 rounded bg-ok-soft p-3 text-sm">
@@ -256,10 +296,12 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
                 <input readOnly value={`${env.appUrl}/c/${newLink}`} className="mt-2 w-full rounded border border-line bg-card px-2 py-1 font-mono text-xs" />
               </div>
             )}
-            <form action={createLink} className="mt-3 flex gap-2">
+            <form action={createLink} className="mt-3 flex items-end gap-2">
               <input type="hidden" name="storyId" value={id} />
-              <input name="label" placeholder="Who is it for?" className="min-w-0 flex-1 rounded border border-line px-2 py-1 text-sm" />
-              <button className="rounded bg-ink px-3 py-1.5 text-sm text-white">Create link</button>
+              <label className="min-w-0 flex-1 text-xs text-ink-soft">Who is it for?
+                <input name="label" placeholder="e.g. Site manager" className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" />
+              </label>
+              <SubmitButton pending="Creating…" className="rounded bg-ink px-3 py-1.5 text-sm text-white">Create link</SubmitButton>
             </form>
             <ul className="mt-3 space-y-2 text-sm">
               {(links ?? []).map((l) => (
@@ -280,11 +322,17 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
         )}
         <section className={box} aria-labelledby="tracking">
           <h2 id="tracking" className="font-medium">Budget, time and outcomes</h2>
-          <form action={saveTracking} className="mt-2 grid grid-cols-2 gap-2 text-sm">
+          <p className="mt-1 text-xs text-ink-soft">Optional. Used for the monthly report and the cost per story. Leave blank what you don't know.</p>
+          <form action={saveTracking} className="mt-2 grid grid-cols-2 gap-3 text-sm">
             <input type="hidden" name="storyId" value={id} />
-            {([["currency", "Currency", "text"], ["budget_agreed", "Agreed budget", "number"], ["contractor_committed", "Contractor commitments", "number"], ["spend_actual", "Actual spend", "number"], ["processing_spend", "Processing spend", "number"], ["contributor_hours", "Local contributor hours", "number"], ["editorial_hours", "Central editorial hours", "number"], ["published_on", "Published on", "date"]] as const).map(([k, label, type]) => (
-              <label key={k} className="text-xs text-ink-soft">{label}
-                <input name={k} type={type} step="any" min={type === "number" ? 0 : undefined} defaultValue={(story as Record<string, unknown>)[k] as string ?? ""} className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" />
+            <label className="col-span-2 text-xs text-ink-soft">Currency
+              <input name="currency" maxLength={3} pattern="[A-Za-z]{3}" defaultValue={story.currency ?? ""} className="mt-0.5 w-24 rounded border border-line px-2 py-1 text-sm uppercase text-ink" aria-describedby="help-currency" />
+              <span id="help-currency" className="mt-0.5 block">Three-letter code. All money below is in this currency. The default comes from the association.</span>
+            </label>
+            {TRACKING_FIELDS.map(([k, label, unit, help, type]) => (
+              <label key={k} className="text-xs text-ink-soft">{label}{unit === "money" ? ` (${story.currency})` : unit === "hours" ? " (hours)" : ""}
+                <input name={k} type={type} step="any" min={type === "number" ? 0 : undefined} inputMode={type === "number" ? "decimal" : undefined} defaultValue={(story as Record<string, unknown>)[k] as string ?? ""} aria-describedby={`help-${k}`} className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" />
+                <span id={`help-${k}`} className="mt-0.5 block">{help}</span>
               </label>
             ))}
             <button className="col-span-2 rounded border border-ink px-3 py-1.5">Save</button>
@@ -298,8 +346,10 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
               <select name="kind" aria-label="Outcome type" className="flex-1 rounded border border-line px-2 py-1">{Object.entries(OUTCOME_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
               <input name="count" type="number" min={1} defaultValue={1} aria-label="How many" className="w-16 rounded border border-line px-2 py-1" />
             </div>
-            <input name="note" required minLength={3} placeholder="What was reported" className="rounded border border-line px-2 py-1" />
-            <input name="reported_by" placeholder="Reported by (person or organisation)" className="rounded border border-line px-2 py-1" />
+            <label className="text-xs text-ink-soft">What was reported
+              <input name="note" required minLength={3} className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" /></label>
+            <label className="text-xs text-ink-soft">Reported by (person or organisation)
+              <input name="reported_by" className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" /></label>
             <button className="rounded border border-ink px-3 py-1.5">Add outcome</button>
           </form>
         </section>

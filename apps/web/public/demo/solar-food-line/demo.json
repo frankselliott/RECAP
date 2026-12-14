@@ -1,7 +1,7 @@
 {
   "kind": "completed-example",
   "label": "Illustrative demonstration. Fictional association, computer voice over a test pattern. Not a real story.",
-  "builtAt": "2026-12-14T08:56:21.786Z",
+  "builtAt": "2026-12-14T10:14:52.986Z",
   "builtWith": "scripts/studio/build-demo.ts (the real Story Studio pipeline, run locally on illustrative fixtures)",
   "title": "Illustrative: solar keeps a food line running",
   "association": {
@@ -11,7 +11,7 @@
   "format": "member-story",
   "captureMethod": "guided-phone",
   "brief": {
-    "angle": "A business or person explaining a practical clean energy experience in their own words. The angle stays open until the interview is recorded.",
+    "angle": "A business or person explaining a practical clean energy experience in their own words. Centred on the rooftop solar. The angle stays open until the interview is recorded.",
     "shots": [
       {
         "id": "s1",
@@ -42,7 +42,7 @@
         "id": "s3",
         "status": "helpful",
         "shotType": "activity",
-        "whatToFilm": "The speaker or staff doing the work the story is about.",
+        "whatToFilm": "People at work, using or checking the rooftop solar.",
         "editorialPurpose": "Shows the day-to-day situation the speaker describes.",
         "supportsQuestionIds": [
           "q2",
@@ -53,7 +53,7 @@
         "id": "s4",
         "status": "helpful",
         "shotType": "infrastructure",
-        "whatToFilm": "The solar panels, battery, inverter or site being discussed, filmed from a safe place.",
+        "whatToFilm": "The rooftop solar, filmed from a safe place, with enough around it to show where it sits.",
         "editorialPurpose": "Shows the installation or site while the speaker explains what they did or plan to do.",
         "supportsQuestionIds": [
           "q3",
@@ -64,7 +64,7 @@
         "id": "s5",
         "status": "optional",
         "shotType": "detail",
-        "whatToFilm": "A close view of one important thing: a meter, a label, hands on a control.",
+        "whatToFilm": "Close-ups of the rooftop solar: a label, a display or reading, hands on a control.",
         "editorialPurpose": "Short precise shots to place over specific words.",
         "supportsQuestionIds": [
           "q2",
@@ -75,7 +75,7 @@
         "id": "s6",
         "status": "optional",
         "shotType": "natural-sound",
-        "whatToFilm": "Ten seconds of the real sound of the place: machines, a generator, the market.",
+        "whatToFilm": "Ten seconds of the real sound of the rooftop solar, with nobody talking.",
         "editorialPurpose": "Atmosphere and transitions without music.",
         "supportsQuestionIds": []
       }
@@ -120,7 +120,7 @@
       "Social post copy",
       "Branded thumbnail"
     ],
-    "whyAudienceCares": "Other association members considering rooftop solar — to be confirmed by the editor.",
+    "whyAudienceCares": "Audience: Other association members considering rooftop solar. What they should do or learn: Members see a practical example and ask the association for help with finance.",
     "followUpQuestions": [
       "Who is the best person to interview, and have they agreed?"
     ],
@@ -136,7 +136,7 @@
       {
         "id": "q2",
         "purpose": "challenge",
-        "question": "What were you trying to solve or improve when you started looking at clean energy?",
+        "question": "What were you trying to solve or improve when you started looking at the rooftop solar?",
         "followUps": [
           "What was happening day to day before?"
         ]
@@ -144,7 +144,7 @@
       {
         "id": "q3",
         "purpose": "explanation",
-        "question": "What did you decide to do, and how did you go about it?",
+        "question": "Could you walk us through the rooftop solar: what it does, and how you went about it?",
         "followUps": [
           "Who helped you along the way?"
         ]
@@ -206,28 +206,28 @@
       "key": "s3",
       "shotType": "activity",
       "status": "helpful",
-      "whatToFilm": "The speaker or staff doing the work the story is about.",
+      "whatToFilm": "People at work, using or checking the rooftop solar.",
       "supplied": false
     },
     {
       "key": "s4",
       "shotType": "infrastructure",
       "status": "helpful",
-      "whatToFilm": "The solar panels, battery, inverter or site being discussed, filmed from a safe place.",
+      "whatToFilm": "The rooftop solar, filmed from a safe place, with enough around it to show where it sits.",
       "supplied": true
     },
     {
       "key": "s5",
       "shotType": "detail",
       "status": "optional",
-      "whatToFilm": "A close view of one important thing: a meter, a label, hands on a control.",
+      "whatToFilm": "Close-ups of the rooftop solar: a label, a display or reading, hands on a control.",
       "supplied": false
     },
     {
       "key": "s6",
       "shotType": "natural-sound",
       "status": "optional",
-      "whatToFilm": "Ten seconds of the real sound of the place: machines, a generator, the market.",
+      "whatToFilm": "Ten seconds of the real sound of the rooftop solar, with nobody talking.",
       "supplied": false
     }
   ],
@@ -271,7 +271,7 @@
       "findings": [],
       "speaker": null,
       "fulfils": [
-        "The solar panels, battery, inverter or site being discussed, filmed from a safe place."
+        "The rooftop solar, filmed from a safe place, with enough around it to show where it sits."
       ]
     }
   ],
@@ -318,19 +318,19 @@
       "stage": "editorial",
       "decision": "approved",
       "by": "editor@example.test",
-      "at": "2026-12-14T08:55:54.735425+00:00"
+      "at": "2026-12-14T10:14:31.267689+00:00"
     },
     {
       "stage": "association",
       "decision": "approved",
       "by": "reviewer+coastal-renewables-network@example.test",
-      "at": "2026-12-14T08:55:54.79372+00:00"
+      "at": "2026-12-14T10:14:31.31794+00:00"
     },
     {
       "stage": "featured-org",
       "decision": "approved",
       "by": "Illustrative Food Processing Co. (review link)",
-      "at": "2026-12-14T08:55:54.85209+00:00"
+      "at": "2026-12-14T10:14:31.36631+00:00"
     }
   ],
   "files": {

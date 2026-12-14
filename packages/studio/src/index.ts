@@ -7,3 +7,4 @@ export * from "./review.js";
 export * from "./canva.js";
 export * from "./writeups.js";
 export * from "./export.js";
+export * from "./subjects.js";

@@ -45,6 +45,15 @@ npm run hosted -- check                                  # bucket private, nothi
 
 The editor grant does not create a user. It adds the row that `actorFor()` reads: a `memberships` row with `association_id` null and the role `recap_editor`.
 
+### Diagnosing the hosted project (read-only)
+
+```bash
+npm run hosted -- jobs [story-id]    # were uploads checked? "none was ever claimed" means no worker is polling this project
+npm run hosted -- duplicates         # stories that look like repeats (same association, due date and title words); deletes nothing
+```
+
+After pulling new migrations, run `npx supabase db push --remote` before redeploying the web app.
+
 ### Smoke test against the hosted project
 
 ```bash

@@ -17,6 +17,13 @@ async function disconnect() {
   redirect("/settings/canva?disconnected=1");
 }
 
+const EDITOR_HEADLINE = { "not-configured": "Canva isn't connected yet.", "not-connected": "Canva isn't connected yet.", connected: "Canva is connected.", error: "Canva needs attention." } as const;
+const EDITOR_DETAIL = {
+  "not-configured": "Social cards are made without Canva for now, and films are unaffected. An administrator needs to finish the setup.",
+  "not-connected": "Social cards are made without Canva for now, and films are unaffected. A RECAP editor can connect the Canva account below.",
+  connected: "Social cards for each story are made from the association's Canva designs. Films are made by Story Studio and labelled that way.",
+  error: "Until it's fixed, social cards are made without Canva. Films are unaffected. Try reconnecting below.",
+} as const;
 const STATE_LABEL = { "not-configured": "Not set up", "not-connected": "Not connected", connected: "Connected", error: "Needs attention" } as const;
 
 export default async function CanvaSettings({ searchParams }: { searchParams: Promise<{ error?: string; connected?: string; disconnected?: string }> }) {
@@ -30,19 +37,17 @@ export default async function CanvaSettings({ searchParams }: { searchParams: Pr
     <main className="space-y-6">
       <div>
         <h1 className="font-serif text-3xl">Canva</h1>
-        <p className="text-sm text-ink-soft">Story Studio uses Canva behind the scenes for social cards. Contributors never see it. If Canva is unavailable, films and thumbnails are still made with FFmpeg.</p>
+        <p className="text-sm text-ink-soft">Story Studio uses Canva behind the scenes for social cards. Contributors never see it. If Canva is unavailable, films and thumbnails are still made by Story Studio itself.</p>
         {q.error && <p role="alert" data-testid="page-error" className="mt-3 rounded bg-alert-soft p-3 text-sm text-alert">{q.error}</p>}
         {q.connected && <p className="mt-3 rounded bg-ok-soft p-3 text-sm">Canva connected.</p>}
       </div>
       <section className={box} aria-labelledby="conn">
-        <h2 id="conn" className="font-medium">Connection</h2>
+        <h2 id="conn" className="font-medium">What this means for your stories</h2>
         <p className="mt-2 text-sm" data-testid="canva-status">
-          <span className={status.state === "connected" ? "text-ok" : status.state === "error" ? "text-alert" : "text-ink-soft"}>{STATE_LABEL[status.state]}</span>: {status.detail}
-          {status.connectedAt && <span className="text-ink-soft"> Connected {new Date(status.connectedAt).toLocaleString("en-AU")}.</span>}
+          <span className={`font-medium ${status.state === "connected" ? "text-ok" : status.state === "error" ? "text-alert" : ""}`}>{EDITOR_HEADLINE[status.state]}</span> {EDITOR_DETAIL[status.state]}
+          {status.connectedAt && status.state === "connected" && <span className="text-ink-soft"> Connected {new Date(status.connectedAt).toLocaleString("en-AU")}.</span>}
         </p>
-        {status.state === "not-configured" ? (
-          <p className="mt-2 text-sm text-ink-soft">Set CANVA_CLIENT_ID, CANVA_CLIENT_SECRET and CANVA_TOKEN_KEY on the server, and register this redirect URL in the Canva integration: <code className="font-mono text-xs">{canvaRedirectUri()}</code></p>
-        ) : (
+        {status.state !== "not-configured" && (
           <div className="mt-3 flex gap-2">
             <a href="/api/canva/connect" className="rounded bg-ink px-3 py-1.5 text-sm text-white">{status.state === "connected" ? "Reconnect" : "Connect Canva"}</a>
             {status.state !== "not-connected" && (
@@ -53,8 +58,13 @@ export default async function CanvaSettings({ searchParams }: { searchParams: Pr
           </div>
         )}
       </section>
-      <section className={box} aria-labelledby="reg">
-        <h2 id="reg" className="font-medium">Component registry {registry.version}</h2>
+      <details className={box}>
+        <summary className="cursor-pointer font-medium">For administrators</summary>
+        <p className="mt-3 text-sm">Status: {STATE_LABEL[status.state]}. {status.detail}</p>
+        {status.state === "not-configured" && (
+          <p className="mt-2 text-sm text-ink-soft">Set CANVA_CLIENT_ID, CANVA_CLIENT_SECRET and CANVA_TOKEN_KEY on the web app and the worker, and register this redirect URL in the Canva integration: <code className="font-mono text-xs">{canvaRedirectUri()}</code></p>
+        )}
+        <h3 className="mt-4 text-sm font-medium">Component registry {registry.version}</h3>
         <p className="text-sm text-ink-soft">Account: {registry.account}. Masters are protected: Story Studio only creates new designs from them and never edits, overwrites or republishes them.</p>
         {registryProblems.length > 0 && <ul className="mt-2 list-disc pl-5 text-sm text-alert">{registryProblems.map((p) => <li key={p}>{p}</li>)}</ul>}
         <table className="mt-3 w-full text-left text-sm">
@@ -77,7 +87,7 @@ export default async function CanvaSettings({ searchParams }: { searchParams: Pr
             </li>
           ))}
         </ul>
-      </section>
+      </details>
     </main>
   );
 }
