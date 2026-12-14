@@ -30,6 +30,9 @@ export function keyLine(lines: WriteupInput["lines"]): WriteupInput["lines"][num
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const sameText = (a: string, b: string) => !!a && !!b && norm(a) === norm(b);
+const firstSentence = (s: string) => (s.trim().match(/^.+?[.!?](\s|$)/)?.[0] ?? s.trim()).trim();
 
 export function writtenStory(i: WriteupInput): string {
   const lines = [...i.lines];
@@ -67,7 +70,11 @@ export function socialCopy(i: WriteupInput): SocialPost[] {
   const tag = i.illustrative ? "\n\n[Illustrative demonstration]" : "";
   const posts: Array<Omit<SocialPost, "chars">> = [];
   if (k) posts.push({ label: "Quote post (with the vertical film or a quote card)", text: `${quote(k.text)}\n— ${who(k)}\n\n${cta}${i.website ? `\n${i.website}` : ""}${tag}` });
-  posts.push({ label: "Short post (with the film)", text: `${i.title}.\n\n${cta}${i.website ? `\n${i.website}` : ""}${tag}` });
+  // A short post says what happened in a sentence, then one short quote, then the call to action (once).
+  const lead = firstSentence(i.summary) || i.title;
+  const shortQuote = i.lines.find((l) => l.text.length <= 120 && l !== k) ?? (k && k.text.length <= 140 ? k : undefined);
+  const ctaLine = sameText(cta, i.title) || sameText(cta, lead) ? "" : cta;
+  posts.push({ label: "Short post (with the film)", text: [lead, shortQuote ? `${quote(shortQuote.text)} (${who(shortQuote)})` : "", [ctaLine, i.website].filter(Boolean).join("\n")].filter(Boolean).join("\n\n") + tag });
   const second = i.lines.find((l) => l !== k && l.text.length <= 220);
   posts.push({
     label: "Longer post (LinkedIn or website teaser)",

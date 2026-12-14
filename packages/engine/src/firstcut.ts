@@ -8,6 +8,7 @@ import { normalise } from "./normalize.js";
 import { renderEdl, type RenderResult } from "./render.js";
 import type { Asset, BrandProfile } from "./schema.js";
 import { transcribeCached, type Transcriber, type Transcript } from "./transcribe.js";
+import type { FitChecker, FitResult } from "./fit.js";
 import { validateEdl } from "./validate.js";
 
 /**
@@ -44,6 +45,8 @@ export interface FirstCutOptions {
   preset?: "ultrafast" | "veryfast" | "fast" | "medium";
   /** Minimum seconds of transcribed speech needed before a cut is attempted. */
   minSpeechSec?: number;
+  /** Checks the interview is about this story before cutting. "no" holds the cut unless overridden. */
+  fit?: { checker: FitChecker; organisation?: string; featuring?: string[]; override?: boolean };
 }
 
 export interface FirstCutReport {
@@ -58,6 +61,8 @@ export interface FirstCutReport {
   edlPath?: string;
   /** Figures that contradict the brief or are unsupported by it. Must be resolved before approval. */
   verification: VerificationItem[];
+  /** Whether the interview matches the brief, and whether an editor chose to cut it anyway. */
+  fit?: FitResult & { overridden?: boolean };
   error?: string;
 }
 
@@ -120,6 +125,20 @@ export async function runFirstCut(o: FirstCutOptions): Promise<FirstCutReport> {
       report.needs.push(`The interview has less than ${minSpeech} seconds of clear speech. A longer answer to the brief's main questions is needed.`);
     }
     if (report.needs.length) return await finish();
+
+    // 4b. Fit: is this interview about this story? A clear "no" holds the cut for an editor.
+    if (o.fit) {
+      const text = (t: Transcript) => t.words.map((w) => w.text).join(" ");
+      const res = await o.fit.checker.check({
+        story: { title: o.story.title, whatIsHappening: o.story.whatIsHappening, ...(o.fit.organisation ? { organisation: o.fit.organisation } : {}), ...(o.fit.featuring ? { featuring: o.fit.featuring } : {}) },
+        transcripts: interviews.map((i) => ({ text: text(i.transcript), language: i.transcript.language })),
+      });
+      report.fit = { ...res, ...(o.fit.override && res.fits === "no" ? { overridden: true } : {}) };
+      if (res.fits === "no" && !o.fit.override) {
+        report.needs.push(`Check the interview before the cut: ${res.reason}`);
+        return await finish();
+      }
+    }
 
     const supporting: SupportingInput[] = usable
       .filter((u) => u.up.role === "supporting")

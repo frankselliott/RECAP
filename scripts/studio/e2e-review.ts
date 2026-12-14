@@ -167,6 +167,32 @@ await check("editor: approval is refused while the contradiction is unconfirmed"
   return msg ?? "";
 });
 
+await check("editor: names the speaker, which makes a new version with the name on screen", async () => {
+  const { ctx, page } = await signIn(DEMO_EDITOR.email);
+  await page.goto(reviewA);
+  const before = (await sb.from("renders").select("version").eq("story_id", A.storyId).order("version", { ascending: false }).limit(1).single()).data!.version;
+  // Unnamed speakers block approval: name them from the sign-off column.
+  while (await page.locator('aside input[name="name"]').count()) {
+    await page.locator('aside input[name="name"]').first().fill("Placeholder Speaker");
+    await Promise.all([page.waitForLoadState("networkidle"), page.locator('aside button:has-text("Save")').first().click()]);
+    await page.goto(reviewA);
+  }
+  // While the new version is being made, nobody can approve the old one.
+  const early = await page.locator('button:has-text("Approve (RECAP editor)")').count();
+  if (early) {
+    await Promise.all([page.waitForLoadState("networkidle"), page.click('button:has-text("Approve (RECAP editor)")')]);
+    assert.match((await page.textContent('[data-testid="page-error"]')) ?? "", /new version is being made/);
+  }
+  await worker();
+  const { data: latest } = await sb.from("renders").select("version, report").eq("story_id", A.storyId).order("version", { ascending: false }).limit(1).single();
+  assert.equal(latest!.version, before + 1, "naming the speaker makes a new version");
+  const edl = (latest!.report as { files: Record<string, string> }).files["edl.json"]!;
+  const { data: blob } = await sb.storage.from("media").download(edl);
+  assert.match(await blob!.text(), /Placeholder Speaker/, "the new version shows the name on screen");
+  await ctx.close();
+  return `version ${latest!.version}`;
+});
+
 await check("editor: confirms the fact and leaves a timecoded note (notes don't block), then approves", async () => {
   const { ctx, page } = await signIn(DEMO_EDITOR.email);
   await page.goto(reviewA);
@@ -179,12 +205,6 @@ await check("editor: confirms the fact and leaves a timecoded note (notes don't 
   await page.fill('input[name="body"]', "Trim the pause before this answer.");
   await Promise.all([page.waitForLoadState("networkidle"), page.click('button:has-text("Add note")')]);
   await page.goto(reviewA);
-  // Unnamed speakers block approval: name them from the sign-off column.
-  while (await page.locator('aside input[name="name"]').count()) {
-    await page.locator('aside input[name="name"]').first().fill("Placeholder Speaker");
-    await Promise.all([page.waitForLoadState("networkidle"), page.locator('aside button:has-text("Save")').first().click()]);
-    await page.goto(reviewA);
-  }
   await page.click('[data-testid="more"] > summary');
   assert.match((await page.textContent('[data-testid="more"]')) ?? "", /Trim the pause before this answer/);
   await Promise.all([page.waitForLoadState("networkidle"), page.click('button:has-text("Approve (RECAP editor)")')]);

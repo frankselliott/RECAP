@@ -63,6 +63,34 @@ async function decide(form: FormData) {
   back(storyId, r.ok ? "" : `?error=${encodeURIComponent(r.reason)}`);
 }
 
+/**
+ * The association's sign-off when nobody there has an account: the RECAP editor records the
+ * answer they received (by email, WhatsApp, phone or in person), with the person's name and what
+ * they said. The record says plainly that it was recorded on their behalf, and by whom.
+ */
+async function recordOnBehalf(form: FormData) {
+  "use server";
+  const storyId = String(form.get("storyId"));
+  const { actor } = await guard(storyId);
+  if (!actor.recapEditor) back(storyId, "?error=" + encodeURIComponent("Only a RECAP editor can record a sign-off."));
+  const name = String(form.get("name") ?? "").trim().slice(0, 80);
+  const role = String(form.get("role") ?? "").trim().slice(0, 80);
+  const via = String(form.get("via") ?? "");
+  const said = String(form.get("said") ?? "").trim().slice(0, 1500);
+  const VIA: Record<string, string> = { email: "email", whatsapp: "WhatsApp", phone: "phone", "in-person": "in person" };
+  if (!name || !VIA[via]) back(storyId, "?error=" + encodeURIComponent("Give the name of the person who signed off and how they told you."));
+  if (said.length < 5) back(storyId, "?error=" + encodeURIComponent("Paste or summarise what they said, so the record shows their actual answer."));
+  const r = await recordDecision(adminClient(), {
+    storyId,
+    renderId: String(form.get("renderId")),
+    stage: "association",
+    decision: form.get("decision") === "approved" ? "approved" : "changes-requested",
+    note: `By ${VIA[via]}: ${said}`,
+    actor: { ...actor, reviewerFor: [...actor.reviewerFor, String(form.get("associationId"))], label: `${name}${role ? `, ${role}` : ""} (recorded by ${actor.label}, received by ${VIA[via]})` },
+  });
+  back(storyId, r.ok ? "" : `?error=${encodeURIComponent(r.reason)}`);
+}
+
 async function createReviewLink(form: FormData) {
   "use server";
   const storyId = String(form.get("storyId"));
@@ -175,8 +203,18 @@ async function saveSpeaker(form: FormData) {
   const name = String(form.get("name") ?? "").trim().slice(0, 40);
   const role = String(form.get("role") ?? "").trim().slice(0, 65);
   if (!name) back(storyId, "?error=" + encodeURIComponent("Give the speaker's name as they want it shown."));
-  await adminClient().from("media").update({ speaker_name: name, speaker_role: role || null }).eq("id", String(form.get("mediaId"))).eq("story_id", storyId);
+  const mediaId = String(form.get("mediaId"));
+  await adminClient().from("media").update({ speaker_name: name, speaker_role: role || null }).eq("id", mediaId).eq("story_id", storyId);
   const renderId = String(form.get("renderId"));
+  // The film must show the agreed name: make a new version with it on screen (same footage, no re-upload).
+  const { data: render } = await adminClient().from("renders").select("report").eq("id", renderId).eq("story_id", storyId).single();
+  const plan = await loadPlan((render?.report as { files?: Record<string, string> })?.files?.["editorial-plan.json"]);
+  const assetId = `m-${mediaId.slice(0, 8)}`;
+  if (plan?.speakers?.some((sp) => sp.assetId === assetId)) {
+    await adminClient().from("jobs").insert({ kind: "revise", story_id: storyId, dedupe_key: `revise:${renderId}:name:${Date.now()}`, payload: { renderId, ops: [{ op: "rename-speaker", assetId, name, ...(role ? { role } : {}) }], requestedBy: "speaker name" } });
+    await adminClient().from("stories").update({ status: "first-cut-running", next_action: "Putting the speaker's name on screen" }).eq("id", storyId);
+    back(storyId, "?revising=1");
+  }
   await adminClient().from("jobs").insert({ kind: "canva", story_id: storyId, dedupe_key: `canva:${renderId}:${Date.now()}`, payload: { renderId } });
   back(storyId);
 }
@@ -199,8 +237,12 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
   const { error, reviewLink, revising } = await searchParams;
   const { sb, user } = await requireUser();
   const actor = await actorFor(user);
-  const { data: story } = await sb.from("stories").select("id, title, status, illustrative, associations(name)").eq("id", id).maybeSingle();
+  const { data: story } = await sb.from("stories").select("id, title, status, illustrative, association_id, associations(name, reviewer_emails)").eq("id", id).maybeSingle();
   if (!story) notFound();
+  const assoc = story.associations as unknown as { name: string; reviewer_emails?: string[] | null };
+  // Who can sign off for the association inside the app (accounts), and who RECAP would ask outside it.
+  const { count: reviewerAccounts } = await adminClient().from("memberships").select("user_id", { count: "exact", head: true }).eq("association_id", story.association_id).contains("roles", ["association_reviewer"]);
+  const askEmails = (assoc.reviewer_emails ?? []).filter(Boolean);
   const state = await loadReviewState(sb, id);
   if (!state.renderId)
     return (
@@ -211,7 +253,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
       </main>
     );
   const { data: render } = await sb.from("renders").select("id, version, method, report, created_at").eq("id", state.renderId).single();
-  const rep = render!.report as { status: string; files?: Record<string, string>; disclosure?: string; planner?: { planner: string; model?: string; editorNotes: string[]; centralQuestion: string; angle: string } };
+  const rep = render!.report as { status: string; files?: Record<string, string>; disclosure?: string; planner?: { planner: string; model?: string; editorNotes: string[]; centralQuestion: string; angle: string }; fit?: { fits: string; reason: string; checker: string; overridden?: boolean } };
   if (rep.status !== "rendered")
     return (
       <main className={box}>
@@ -244,6 +286,8 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
   const canvaPreviews = canva ? await signed(Object.values(canva.previews as Record<string, string>)) : {};
   const stages = stagesFor(state);
   const nextStage = stages.find((s) => state.decisions[s] !== "approved");
+  // Never offer a button that would only answer "you do not have permission".
+  const canDecide = nextStage === "editorial" ? actor.recapEditor : nextStage === "association" ? actor.reviewerFor.includes(story.association_id) : false;
   const openFacts = (facts ?? []).filter((f) => !f.resolved_at);
   const doneFacts = (facts ?? []).filter((f) => f.resolved_at);
   const unnamed = (speakers ?? []).filter((m) => !m.speaker_name || m.speaker_name === "Speaker");
@@ -255,7 +299,15 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
       <div>
         <Link href={`/stories/${id}`} className="text-sm text-ink-soft underline">← {story.title}</Link>
         <h1 className="font-serif text-3xl">Review version {render!.version}</h1>
-        <p className="text-sm text-ink-soft">{(story.associations as unknown as { name: string }).name}{render!.method === "canva" ? " · made with Canva" : ""}</p>
+        <p className="text-sm text-ink-soft">{assoc.name}{render!.method === "canva" ? " · made with Canva" : ""}</p>
+        <p className={`mt-2 border-l-4 p-2 text-sm ${rep.planner?.planner === "anthropic" ? "border-green-500 bg-card" : "border-ochre bg-ochre-soft"}`} data-testid="cut-method">
+          {rep.planner?.planner === "anthropic"
+            ? `Quotes chosen with AI (${rep.planner.model ?? "Claude"}) against the brief. Check them anyway.`
+            : rep.planner
+              ? "AI is off for this version: quotes were chosen by simple rules that can't judge relevance. Check every excerpt."
+              : "Quotes chosen before this record was kept."}
+          {rep.fit && <> {rep.fit.overridden ? "The interview didn't seem to match the brief; an editor confirmed it is the right file." : rep.fit.fits === "unknown" ? rep.fit.reason : rep.fit.fits === "partly" ? `Fit check: ${rep.fit.reason}` : ""}</>}
+        </p>
         {revising && <p role="status" className="mt-3 rounded bg-ok-soft p-3 text-sm">The revised version is being made from the same footage. It appears here when ready, and sign-off starts again for it.</p>}
         {error && <p role="alert" data-testid="page-error" className="mt-3 rounded bg-alert-soft p-3 text-sm text-alert">{error}</p>}
       </div>
@@ -483,7 +535,52 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
                 </li>
               ))}
             </ol>
-            {nextStage && nextStage !== "featured-org" && (
+            {nextStage === "editorial" && actor.recapEditor && !reviewerAccounts && (
+              <p className="mt-3 border-l-4 border-ochre bg-ochre-soft p-2 text-xs" data-testid="no-reviewer-warning">
+                Nobody at {assoc.name} has a Story Studio account. After you approve, ask them yourself (email or WhatsApp) and record their answer here.
+              </p>
+            )}
+            {nextStage === "association" && !canDecide && actor.recapEditor && (
+              <div className="mt-4 space-y-2 text-sm" data-testid="record-signoff">
+                <p>
+                  {reviewerAccounts
+                    ? `Waiting for ${assoc.name}'s reviewer to sign off in Story Studio. If they answered by email or WhatsApp instead, record it here.`
+                    : `Nobody at ${assoc.name} has a Story Studio account, so ask them directly and record their answer here.`}
+                </p>
+                {askEmails.length > 0 && (
+                  <p className="text-xs">
+                    <a className="underline" href={`mailto:${askEmails.join(",")}?subject=${encodeURIComponent(`Sign-off needed: ${story.title}`)}&body=${encodeURIComponent(`Hello,\n\nThe film "${story.title}" (version ${render!.version}) is ready for your sign-off. Please reply to say it is approved, or what should change.\n\nThank you`)}`}>Email {askEmails.join(", ")}</a> (opens your email app; nothing is sent from Story Studio)
+                  </p>
+                )}
+                <form action={recordOnBehalf} className="space-y-2">
+                  <input type="hidden" name="storyId" value={id} />
+                  <input type="hidden" name="renderId" value={render!.id} />
+                  <input type="hidden" name="associationId" value={story.association_id} />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input name="name" required maxLength={80} placeholder="Their name" aria-label="Name of the person who signed off" className="rounded border border-line px-2 py-1" />
+                    <input name="role" maxLength={80} placeholder="Their role" aria-label="Their role" className="rounded border border-line px-2 py-1" />
+                  </div>
+                  <label className="block text-xs text-ink-soft">How they told you
+                    <select name="via" required defaultValue="email" className="mt-0.5 block w-full rounded border border-line px-2 py-1 text-sm text-ink">
+                      <option value="email">Email</option>
+                      <option value="whatsapp">WhatsApp</option>
+                      <option value="phone">Phone</option>
+                      <option value="in-person">In person</option>
+                    </select>
+                  </label>
+                  <label className="block text-xs text-ink-soft">What they said
+                    <textarea name="said" required minLength={5} rows={2} placeholder="Paste their reply, or summarise it" className="mt-0.5 block w-full rounded border border-line px-2 py-1 text-sm text-ink" />
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <button name="decision" value="approved" className="rounded-full bg-green-500 px-4 py-1.5 text-sm font-semibold text-ink">Record their approval</button>
+                    <button name="decision" value="changes-requested" className="rounded-full border border-ink px-3 py-1.5 text-sm">Record changes they asked for</button>
+                  </div>
+                  <p className="text-xs text-ink-soft">The sign-off record shows it was recorded by you on their behalf.</p>
+                </form>
+              </div>
+            )}
+            {nextStage === "association" && !canDecide && !actor.recapEditor && <p className="mt-4 text-sm text-ink-soft">Waiting for {assoc.name}&apos;s sign-off.</p>}
+            {nextStage && nextStage !== "featured-org" && canDecide && (
               <form action={decide} className="mt-4 space-y-2">
                 <input type="hidden" name="storyId" value={id} />
                 <input type="hidden" name="renderId" value={render!.id} />

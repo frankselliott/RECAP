@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { SHOT_LIBRARY, type Brief, type ShotTypeId } from "@studio/core";
 import { env } from "@/lib/env";
 import { assessReadiness, enqueueFirstCut } from "@studio/core";
+import { actorFor } from "@/lib/review";
 import { adminClient } from "@/lib/supabase/admin";
 import { requireUser } from "@/lib/supabase/server";
 import { newLinkToken } from "@/lib/tokens";
@@ -86,6 +87,24 @@ async function retryFirstCut(form: FormData) {
   if (!job) redirect(`/stories/${storyId}?error=retry`);
   await admin.from("jobs").update({ status: "queued", attempts: 0, run_after: new Date().toISOString(), last_error: null, locked_at: null }).eq("id", job.id);
   await admin.from("stories").update({ status: "first-cut-running", next_action: "Trying the first cut again", updated_at: new Date().toISOString() }).eq("id", storyId);
+  redirect(`/stories/${storyId}`);
+}
+
+/** The editor has watched the interview and says it is the right file: cut it despite the fit warning. */
+async function cutAnyway(form: FormData) {
+  "use server";
+  const { sb } = await requireUser();
+  const storyId = String(form.get("storyId"));
+  const { data: st } = await sb.from("stories").select("id, status").eq("id", storyId).maybeSingle();
+  if (!st || st.status !== "needs-material") redirect(`/stories/${storyId}`);
+  const actor = await actorFor((await requireUser()).user);
+  if (!actor.recapEditor) redirect(`/stories/${storyId}`);
+  const admin = adminClient();
+  const { data: last } = await admin.from("renders").select("report").eq("story_id", storyId).order("version", { ascending: false }).limit(1).maybeSingle();
+  const mediaVersion = (last?.report as { mediaVersion?: string } | null)?.mediaVersion;
+  if (!mediaVersion) redirect(`/stories/${storyId}`);
+  await admin.from("jobs").insert({ kind: "first-cut", story_id: storyId, dedupe_key: `first-cut:${storyId}:${mediaVersion}:fit-override:${Date.now()}`, payload: { mediaVersion, allowMismatch: true } });
+  await admin.from("stories").update({ status: "first-cut-running", next_action: "First cut in production (the editor confirmed the interview)", updated_at: new Date().toISOString() }).eq("id", storyId);
   redirect(`/stories/${storyId}`);
 }
 
@@ -198,6 +217,8 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
   const { data: renders } = await sb.from("renders").select("id, version, method, report, created_at").eq("story_id", id).order("version", { ascending: false });
   const readiness = approved ? await assessReadiness(sb, id) : null;
   const latestRendered = (renders ?? []).some((r) => (r.report as { status?: string }).status === "rendered");
+  const lastFit = (renders?.[0]?.report as { fit?: { fits: string; reason: string; overridden?: boolean } } | undefined)?.fit;
+  const fitHold = lastFit && lastFit.fits === "no" && !lastFit.overridden ? lastFit : null;
   const { data: outcomes } = await sb.from("story_outcomes").select("id, kind, count, note, reported_by, reported_on").eq("story_id", id).order("reported_on", { ascending: false });
   const assocName = (story.associations as { name: string }).name;
   const stage = stageIndex(story.status);
@@ -406,6 +427,18 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
       </section>
       {error && <p role="alert" className="rounded bg-alert-soft p-3 text-sm">{MESSAGES[error] ?? "Something went wrong. Try again."}</p>}
       {saved && <p role="status" className="rounded bg-ok-soft p-3 text-sm">{saved === "redraft" ? "Here's a new draft. The earlier one is kept." : "Saved. The earlier version is kept."}</p>}
+
+      {story.status === "needs-material" && fitHold && (
+        <section role="alert" className="border-l-4 border-ochre bg-ochre-soft p-4 text-sm" data-testid="fit-hold">
+          <p className="font-semibold">Is this the right interview?</p>
+          <p className="mt-1">{fitHold.reason}</p>
+          <p className="mt-1 text-ink-soft">The cut is on hold so a wrong file doesn&apos;t become a confident-looking film. Upload the right interview through the filming link, or, if you&apos;ve watched it and it is right, make the cut anyway.</p>
+          <form action={cutAnyway} className="mt-3">
+            <input type="hidden" name="storyId" value={story.id} />
+            <SubmitButton pending="Starting…" className="rounded-full border border-ink px-4 py-2 font-medium">It&apos;s the right file: make the cut</SubmitButton>
+          </form>
+        </section>
+      )}
 
       {story.status === "failed" && (
         <section role="alert" className="rounded-lg border border-alert bg-alert-soft p-4 text-sm" data-testid="failed-banner">

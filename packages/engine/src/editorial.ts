@@ -234,7 +234,19 @@ export class PlanningError extends Error {
 }
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
-const clip = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n - 1).trimEnd()}…`);
+/** Shorten at a word boundary, never mid-word. */
+const clip = (s: string, n: number) => {
+  if (s.length <= n) return s;
+  const cut = s.slice(0, n - 1);
+  const sp = cut.lastIndexOf(" ");
+  return `${(sp > n * 0.5 ? cut.slice(0, sp) : cut).trimEnd().replace(/[,;:.-]+$/, "")}…`;
+};
+
+const STOP = new Set("about after again also because been before being between both could does doing during each from further have having here into just like made make more most much other over same should some such than that their them then there these they this those through under until very were what when where which while will with would your yours ours just story film filmed filming people illustrative demonstration fictional example".split(" "));
+/** Distinctive lower-case words from the brief, used to rank passages and to check the footage fits. */
+export function storyTerms(text: string): Set<string> {
+  return new Set((text.toLowerCase().match(/[\p{L}][\p{L}'-]{3,}/gu) ?? []).map((w) => w.replace(/'s$/, "")).filter((w) => !STOP.has(w)));
+}
 
 // ------------------------------------------------------------------ planners
 
@@ -296,22 +308,49 @@ export class RuleBasedPlanner implements Planner {
     const usable = (iv: (typeof input.interviews)[number]) => speechUnits(iv.asset.id, iv.transcript.words).filter((u) => u.words.length >= 4 && u.end - u.start >= 1.5);
     const units = input.interviews.map(usable).reduce((best, u) => (u.reduce((s, x) => s + x.end - x.start, 0) > best.reduce((s, x) => s + x.end - x.start, 0) ? u : best), [] as SpeechUnit[]);
     if (!units.length) throw new PlanningError("The interview has no complete statements long enough to use.");
-    // Spread picks across the interview to follow its arc, staying near the ideal length.
+    // Shape a story rather than a sampler: an introduction first, then the passages that speak
+    // most to the brief (kept in interview order and joined into runs where sentences follow on),
+    // and a closing line that looks forward or gives advice. Aims for the format's ideal length.
     const purposes = f.structure.map((s) => s.purpose);
-    const target = Math.min(f.targetDurationSec.ideal, units.reduce((s, u) => s + (u.end - u.start), 0));
-    const picks: SpeechUnit[] = [];
-    let total = 0;
-    const n = Math.max(1, Math.min(purposes.length, units.length));
-    for (let k = 0; k < n && total < target; k++) {
-      const u = units[Math.round((k * (units.length - 1)) / Math.max(1, n - 1))]!;
-      if (picks.includes(u)) continue;
-      picks.push(u);
-      total += u.end - u.start;
+    const dur = (u: SpeechUnit) => u.end - u.start;
+    const available = units.reduce((s, u) => s + dur(u), 0);
+    const target = Math.min(f.targetDurationSec.ideal, available);
+    const terms = storyTerms(`${input.story.title} ${input.story.whatIsHappening} ${input.story.desiredOutcome}`);
+    const hits = (u: SpeechUnit) => [...terms].filter((t) => u.text.toLowerCase().includes(t)).length;
+    const score = (u: SpeechUnit) => hits(u) * 2 + (dur(u) >= 3 && dur(u) <= 15 ? 1 : 0) - (/^(and|but|so|because|or)\b/i.test(u.text.trim()) ? 1 : 0);
+    const INTRO = /\b(my name|i'm|i am|i work|we are|we're|our (company|business|team)|i run|i manage)\b/i;
+    const CLOSE = /\b(advice|would tell|recommend|next|future|hope|plan to|going to|should|anyone)\b/i;
+    const opening = units.slice(0, Math.max(1, Math.ceil(units.length / 3))).find((u) => INTRO.test(u.text)) ?? units[0]!;
+    const late = units.slice(Math.floor(units.length / 2)).filter((u) => u !== opening);
+    const closing = late.filter((u) => CLOSE.test(u.text)).sort((a, b) => score(b) - score(a))[0] ?? late[late.length - 1];
+    const chosen = new Set<SpeechUnit>([opening, ...(closing ? [closing] : [])]);
+    let total = [...chosen].reduce((s, u) => s + dur(u), 0);
+    for (const u of units.filter((x) => !chosen.has(x)).sort((a, b) => score(b) - score(a) || a.start - b.start)) {
+      if (total >= target) break;
+      if (total + dur(u) > target * 1.15 && total >= f.targetDurationSec.min) continue;
+      chosen.add(u);
+      total += dur(u);
     }
+    // Interview order in the middle, joined into runs where sentences follow each other.
+    const middle = units.filter((u) => chosen.has(u) && u !== opening && u !== closing);
+    const runs: SpeechUnit[][] = [];
+    for (const u of middle) {
+      const last = runs[runs.length - 1];
+      const prev = last?.[last.length - 1];
+      if (prev && units.indexOf(u) === units.indexOf(prev) + 1 && last!.length < 3) last!.push(u);
+      else runs.push([u]);
+    }
+    const midPurposes = purposes.filter((p) => p !== "opening" && p !== "practical-advice" && p !== "outcome");
+    const excerpts: Selection["excerpts"] = [
+      { fromUnit: opening.id, toUnit: opening.id, purpose: "opening", why: INTRO.test(opening.text) ? "The speaker introduces themselves" : "Earliest complete statement" },
+      ...runs.map((r, k) => ({ fromUnit: r[0]!.id, toUnit: r[r.length - 1]!.id, purpose: midPurposes[Math.min(k, midPurposes.length - 1)] ?? "explanation", why: hits(r[0]!) ? "Speaks directly to the brief" : "Complete passage that carries the story on" })),
+      ...(closing ? [{ fromUnit: closing.id, toUnit: closing.id, purpose: /advice|recommend|would tell|should|anyone/i.test(closing.text) ? ("practical-advice" as const) : ("outcome" as const), why: CLOSE.test(closing.text) ? "Looks forward or gives advice: a natural ending" : "Last complete statement" }] : []),
+    ];
+    const picks = excerpts;
     const sel: Selection = {
       centralQuestion: f.centralQuestionPrompt,
-      angle: "Rule-based draft: evenly spaced complete statements in interview order. An editor or the AI planner should refine the selection.",
-      excerpts: picks.map((u, k) => ({ fromUnit: u.id, toUnit: u.id, purpose: purposes[Math.min(k, purposes.length - 1)] ?? "explanation", why: "Evenly spaced complete statement" })),
+      angle: "Rule-based draft: an introduction, the passages that mention the brief's subject most, and a closing line. An editor or the AI planner should refine the selection.",
+      excerpts,
       broll: input.supporting
         .filter((s) => s.asset.durationSec >= 1.5)
         .slice(0, Math.max(0, picks.length - 1))
