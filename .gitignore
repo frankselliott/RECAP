@@ -1,0 +1,7 @@
+node_modules/
+.cache/
+out/
+fixtures/media/
+*.log
+.env
+.env.local
