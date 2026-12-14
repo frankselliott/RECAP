@@ -79,7 +79,7 @@ export function nextStep(p: { id: string; status: string; nextAction: string | n
     case "brief-draft":
       return { label, detail: "Check the brief below, then approve it so it can be shared.", href: "#brief", button: "Go to the brief" };
     case "brief-approved":
-      return { label, detail: "Send the assignment to whoever is filming: a message, WhatsApp, email or a QR code.", href: "#share", button: "Send it" };
+      return { label, detail: "Send the upload link to whoever is filming (message, WhatsApp, email or QR code), or upload the footage yourself under “Get the footage”.", href: "#share", button: "Get the footage" };
     case "capturing":
     case "needs-material":
       return { label, detail: p.missing.length ? `Still missing: ${p.missing.join(", ")}.` : "All essential shots are in. The first cut can start.", href: "#material", button: "See the material" };

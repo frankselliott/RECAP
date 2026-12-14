@@ -122,6 +122,19 @@ async function createLink(form: FormData) {
   redirect(`/stories/${storyId}?newLink=${token}&label=${encodeURIComponent(String(form.get("label") || "").slice(0, 60))}`);
 }
 
+/** An editor with the footage in hand: a short-lived upload link for themselves, opened straight away. */
+async function uploadYourself(form: FormData) {
+  "use server";
+  const { sb, user } = await requireUser();
+  const storyId = String(form.get("storyId"));
+  const { token, hash } = newLinkToken();
+  const expires = new Date(Date.now() + 86400_000).toISOString();
+  const { error } = await sb.from("contributor_links").insert({ story_id: storyId, token_hash: hash, label: "Editor upload", expires_at: expires, created_by: user.id });
+  if (error) redirect(`/stories/${storyId}?error=link`);
+  await sb.from("stories").update({ status: "capturing", next_action: "Waiting for footage", updated_at: new Date().toISOString() }).eq("id", storyId);
+  redirect(`/c/${token}`);
+}
+
 async function revokeLink(form: FormData) {
   "use server";
   const { sb } = await requireUser();
@@ -346,6 +359,15 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
     </>
   );
 
+
+  const uploadOwn = (
+    <form action={uploadYourself} className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4" data-testid="upload-yourself">
+      <input type="hidden" name="storyId" value={id} />
+      <SubmitButton pending="Opening…" className="rounded-full border-2 border-ink px-4 py-2 text-sm font-semibold">Upload footage yourself</SubmitButton>
+      <span className="text-sm text-ink-soft">Already have the files? This opens the same upload page the person filming uses (link works for 24 hours).</span>
+    </form>
+  );
+
   const linksList = (
     <ul className="mt-3 space-y-2 text-sm">
       {(links ?? []).map((l) => (
@@ -366,7 +388,8 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
 
   const sendSection = approved && (
     <section id="share" className={`${box} scroll-mt-4`}>
-      <h2 className="text-xl font-bold tracking-tight">Send to the person filming</h2>
+      <h2 className="text-xl font-bold tracking-tight">Get the footage</h2>
+      <p className="mt-1 text-sm text-ink-soft">Footage comes in through an upload link. Send one to whoever is filming, or upload it yourself.</p>
       {send ? (
         <SendPanel {...send} label={label ?? ""} />
       ) : (
@@ -379,6 +402,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
         </form>
       )}
       {!!links?.length && linksList}
+      {uploadOwn}
       <p className="mt-3 text-xs text-ink-soft">Film crew? Send the <a href={`/stories/${id}/print`} target="_blank" rel="noreferrer" className="underline">printable brief</a> too.</p>
     </section>
   );
@@ -529,6 +553,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
         <section id="material" className={`${box} scroll-mt-4`}>
           <h2 className="text-xl font-bold tracking-tight">Footage</h2>
           {material}
+          {uploadOwn}
         </section>
       ) : (
         <details id="material" className={`${fold} scroll-mt-4`}>
