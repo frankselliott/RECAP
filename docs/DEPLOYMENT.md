@@ -36,8 +36,9 @@ printf 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=%s\n' "$(pbpaste)" >> .env.hosted.l
 # Reveal and copy the secret key, then (this writes it without showing it, then clears the clipboard):
 printf 'SUPABASE_SECRET_KEY=%s\n' "$(pbpaste)" >> .env.hosted.local; printf '' | pbcopy
 
+npx supabase login
 npx supabase link --project-ref ckicrwphoxeohlowmqxd     # asks for the database password
-npx supabase db push                                     # every migration in supabase/migrations, incl. the private 'media' bucket
+npx supabase db push --remote                                 # every migration in supabase/migrations, incl. the private 'media' bucket
 npm run grant-editor:hosted -- d9b4141b-3d5c-4665-a175-7d1ef2457143
 npm run hosted -- check                                  # bucket private, nothing readable without signing in, editors listed
 ```

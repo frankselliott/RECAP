@@ -25,7 +25,7 @@ if (cmd === "check") {
   const { data: buckets, error } = await sb.storage.listBuckets();
   if (error) throw new Error(`storage: ${error.message}`);
   const media = buckets.find((b) => b.id === "media");
-  assert.ok(media, "bucket 'media' missing: run `npx supabase db push`");
+  assert.ok(media, "bucket 'media' missing: run `npx supabase db push --remote`");
   assert.equal(media.public, false, "bucket 'media' must be private");
   console.log(`✓ buckets: ${buckets.map((b) => `${b.id} (${b.public ? "PUBLIC" : "private"})`).join(", ")}`);
   for (const t of ["stories", "media", "associations", "memberships", "renders", "jobs", "canva_connections"]) {
