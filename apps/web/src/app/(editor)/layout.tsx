@@ -13,6 +13,7 @@ export default async function EditorLayout({ children }: { children: React.React
           <nav className="flex gap-4 text-ink-soft">
             <Link href="/">Stories</Link>
             <Link href="/stories/new">New story</Link>
+            <Link href="/settings/canva">Canva</Link>
           </nav>
           <span className="ml-auto text-ink-soft">{user.email}</span>
         </div>

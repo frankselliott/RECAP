@@ -143,7 +143,7 @@ const Job = z
   .passthrough();
 
 export const DatasetSchema = z.object({
-  dataset: z.record(z.string(), z.object({ type: z.enum(["text", "image", "chart"]) }).passthrough()),
+  dataset: z.record(z.string(), z.object({ type: z.enum(["text", "image", "chart", "sheet"]) }).passthrough()),
 });
 export type CanvaDataset = z.infer<typeof DatasetSchema>["dataset"];
 
@@ -162,6 +162,8 @@ export interface ClientOptions {
   pollIntervalMs?: number;
   jobTimeoutMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** Master designs and templates that must never be written to (from the component registry). */
+  protectedIds?: ReadonlySet<string>;
 }
 
 export class CanvaClient {
@@ -230,12 +232,26 @@ export class CanvaClient {
     return { id: asset.id, type: asset.type };
   }
 
-  async autofill(brandTemplateId: string, data: Record<string, AutofillValue>, title?: string): Promise<CanvaDesign> {
+  async getDesignDataset(designId: string): Promise<CanvaDataset> {
+    return DatasetSchema.parse(await this.call(`/designs/${encodeURIComponent(designId)}/dataset`)).dataset;
+  }
+
+  /**
+   * Autofill job. A string source is a brand template. `{ designId }` creates a NEW design from an
+   * existing design (Canva's `create_from_design`), leaving the source untouched. Story Studio never
+   * uses `update_design` (in-place overwrite), and refuses any source listed as protected.
+   */
+  async autofill(source: string | { brandTemplateId: string } | { designId: string }, data: Record<string, AutofillValue>, title?: string): Promise<CanvaDesign> {
+    const src = typeof source === "string" ? { brandTemplateId: source } : source;
+    const body =
+      "designId" in src
+        ? { type: "create_from_design", design_id: src.designId }
+        : { type: "create_from_brand_template", brand_template_id: src.brandTemplateId };
     const started = z.object({ job: Job }).parse(
       await this.call("/autofills", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brand_template_id: brandTemplateId, ...(title ? { title: title.slice(0, 255) } : {}), data }),
+        body: JSON.stringify({ ...body, ...(title ? { title: title.slice(0, 255) } : {}), data }),
       }),
     );
     const job = await this.poll(`/autofills/${encodeURIComponent(started.job.id)}`);
@@ -244,10 +260,11 @@ export class CanvaClient {
       .parse(job).result.design;
     const id = design.id ?? /\/design\/([^/]+)\//.exec(design.url)?.[1];
     if (!id) throw new CanvaError("Canva returned a design without an identifier.", "bad_response");
+    if (this.o.protectedIds?.has(id)) throw new CanvaError("Canva returned a protected master as the generated design; refusing to use it.", "protected_design");
     return { id, editUrl: design.url, ...(design.thumbnail?.url ? { thumbnailUrl: design.thumbnail.url } : {}) };
   }
 
-  async export(designId: string, format: { type: "mp4"; quality: string } | { type: "png"; width?: number; height?: number }): Promise<string[]> {
+  async export(designId: string, format: { type: "mp4"; quality: string } | { type: "png"; width?: number; height?: number; pages?: number[] }): Promise<string[]> {
     const started = z.object({ job: Job }).parse(
       await this.call("/exports", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ design_id: designId, format }) }),
     );

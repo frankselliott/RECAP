@@ -74,6 +74,62 @@ async function createReviewLink(form: FormData) {
   back(storyId, `?reviewLink=${token}`);
 }
 
+async function confirmCanva(form: FormData) {
+  "use server";
+  const storyId = String(form.get("storyId"));
+  const { user, actor } = await guard(storyId);
+  if (!actor.recapEditor) back(storyId, "?error=" + encodeURIComponent("Only a RECAP editor can confirm the social cards."));
+  // Only an output that passed the automatic layout check can be confirmed.
+  await adminClient().from("canva_outputs").update({ status: "ready", confirmed_by: user.id, confirmed_at: new Date().toISOString() }).eq("id", String(form.get("outputId"))).eq("story_id", storyId).eq("status", "needs-visual-review");
+  back(storyId);
+}
+
+async function remakeCanva(form: FormData) {
+  "use server";
+  const storyId = String(form.get("storyId"));
+  const { actor } = await guard(storyId);
+  if (!actor.recapEditor) back(storyId, "?error=" + encodeURIComponent("Only a RECAP editor can remake the social cards."));
+  const renderId = String(form.get("renderId"));
+  await adminClient().from("jobs").insert({ kind: "canva", story_id: storyId, dedupe_key: `canva:${renderId}:${Date.now()}`, payload: { renderId } });
+  back(storyId);
+}
+
+async function saveImpact(form: FormData) {
+  "use server";
+  const storyId = String(form.get("storyId"));
+  const { user, actor } = await guard(storyId);
+  if (!actor.recapEditor) back(storyId, "?error=" + encodeURIComponent("Only a RECAP editor can confirm a figure."));
+  const v = (k: string) => String(form.get(k) ?? "").trim();
+  if (!v("value") || !v("description") || !v("sourcePeriod")) back(storyId, "?error=" + encodeURIComponent("A figure needs its value, what it measures, and its source and period."));
+  await adminClient().from("stories").update({ confirmed_impact: { heading: v("heading") || undefined, value: v("value"), description: v("description"), sourcePeriod: v("sourcePeriod"), confirmedBy: user.email ?? user.id, confirmedAt: new Date().toISOString() } }).eq("id", storyId);
+  const renderId = String(form.get("renderId"));
+  await adminClient().from("jobs").insert({ kind: "canva", story_id: storyId, dedupe_key: `canva:${renderId}:${Date.now()}`, payload: { renderId } });
+  back(storyId);
+}
+
+async function saveSpeaker(form: FormData) {
+  "use server";
+  const storyId = String(form.get("storyId"));
+  const { actor } = await guard(storyId);
+  if (!actor.recapEditor) back(storyId, "?error=" + encodeURIComponent("Only a RECAP editor can name a speaker."));
+  const name = String(form.get("name") ?? "").trim().slice(0, 40);
+  const role = String(form.get("role") ?? "").trim().slice(0, 65);
+  if (!name) back(storyId, "?error=" + encodeURIComponent("Give the speaker's name as they want it shown."));
+  await adminClient().from("media").update({ speaker_name: name, speaker_role: role || null }).eq("id", String(form.get("mediaId"))).eq("story_id", storyId);
+  const renderId = String(form.get("renderId"));
+  await adminClient().from("jobs").insert({ kind: "canva", story_id: storyId, dedupe_key: `canva:${renderId}:${Date.now()}`, payload: { renderId } });
+  back(storyId);
+}
+
+const CANVA_STATUS: Record<string, string> = {
+  unavailable: "Not made: Canva is not available",
+  blocked: "Not made: something needs fixing first",
+  failed: "Canva could not make the cards",
+  "failed-validation": "Made, but the layout check failed",
+  "needs-visual-review": "Made: check them and confirm",
+  ready: "Checked and ready",
+};
+
 const box = "rounded-lg border border-line bg-card p-5";
 
 export default async function ReviewPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; reviewLink?: string }> }) {
@@ -96,6 +152,9 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
   const { data: decisions } = await sb.from("approvals").select("stage, decision, note, decided_by_label, created_at").eq("render_id", render!.id).order("created_at");
   const { data: pkg } = await sb.from("packages").select("storage_path, created_at").eq("render_id", render!.id).maybeSingle();
   const pkgUrl = pkg ? (await signed([pkg.storage_path], 600))[pkg.storage_path] : undefined;
+  const { data: canva } = await sb.from("canva_outputs").select("*").eq("render_id", render!.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data: speakers } = await sb.from("media").select("id, original_name, speaker_name, speaker_role").eq("story_id", id).eq("role", "interview").neq("status", "replaced");
+  const canvaPreviews = canva ? await signed(Object.values(canva.previews as Record<string, string>)) : {};
   const nextStage = STAGES.find((s) => state.decisions[s] !== "approved");
 
   return (
@@ -145,6 +204,76 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
               </li>
             ))}
           </ul>
+        </section>
+
+        <section className={box} aria-labelledby="canva" data-testid="canva-section">
+          <h2 id="canva" className="font-serif text-xl">Social cards</h2>
+          {!canva ? (
+            <p className="mt-2 text-sm text-ink-soft">Being prepared after the first cut.</p>
+          ) : (
+            <div className="mt-2 space-y-3 text-sm">
+              <p data-testid="canva-status"><span className={canva.status === "ready" ? "text-ok" : canva.status === "needs-visual-review" ? "" : "text-alert"}>{CANVA_STATUS[canva.status] ?? canva.status}</span>{canva.reused_from && <span className="text-ink-soft"> (unchanged since the last version, so not remade)</span>}</p>
+              {(canva.problems as string[]).length > 0 && <ul className="list-disc pl-5 text-alert">{(canva.problems as string[]).map((p) => <li key={p}>{p}</li>)}</ul>}
+              {(canva.warnings as string[]).length > 0 && <ul className="list-disc pl-5 text-ink-soft">{(canva.warnings as string[]).map((p) => <li key={p}>{p}</li>)}</ul>}
+              {(canva.omitted as Array<{ page: number; role: string; reason: string }>).map((o) => <p key={o.page} className="text-ink-soft">Left out: {o.role.split(":")[0]}. {o.reason}</p>)}
+              {Object.keys(canva.previews as object).length > 0 && (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {Object.entries(canva.previews as Record<string, string>).map(([page, path]) => (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img key={page} src={canvaPreviews[path]} alt={`Social card ${page} preview`} className="w-full rounded border border-line" />
+                  ))}
+                </div>
+              )}
+              {canva.edit_url && <p><a href={canva.edit_url} target="_blank" rel="noreferrer" className="underline">Open the editable design in Canva</a> <span className="text-ink-soft">(a new design for this version; the association's template is not changed)</span></p>}
+              {actor.recapEditor && (
+                <div className="flex flex-wrap gap-2">
+                  {canva.status === "needs-visual-review" && (
+                    <form action={confirmCanva}>
+                      <input type="hidden" name="storyId" value={id} />
+                      <input type="hidden" name="outputId" value={canva.id} />
+                      <button className="rounded bg-ink px-3 py-1.5 text-white">I have checked the cards: text, crops and quote are right</button>
+                    </form>
+                  )}
+                  <form action={remakeCanva}>
+                    <input type="hidden" name="storyId" value={id} />
+                    <input type="hidden" name="renderId" value={render!.id} />
+                    <button className="rounded border border-ink px-3 py-1.5">Make the cards again</button>
+                  </form>
+                </div>
+              )}
+              {actor.recapEditor && (speakers ?? []).length > 0 && (
+                <details className="rounded border border-line p-3" open={(speakers ?? []).some((m) => !m.speaker_name || m.speaker_name === "Speaker")}>
+                  <summary className="cursor-pointer">Speaker names for the quote card</summary>
+                  <p className="mt-2 text-ink-soft">Use the name and role the speaker agreed to. Without a name, the quote card is left out.</p>
+                  {(speakers ?? []).map((m) => (
+                    <form key={m.id} action={saveSpeaker} className="mt-2 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                      <input type="hidden" name="storyId" value={id} />
+                      <input type="hidden" name="renderId" value={render!.id} />
+                      <input type="hidden" name="mediaId" value={m.id} />
+                      <input name="name" required maxLength={40} defaultValue={m.speaker_name && m.speaker_name !== "Speaker" ? m.speaker_name : ""} placeholder={`Name (${m.original_name})`} aria-label={`Speaker name for ${m.original_name}`} className="rounded border border-line px-2 py-1" />
+                      <input name="role" maxLength={65} defaultValue={m.speaker_role ?? ""} placeholder="Role and organisation" aria-label={`Speaker role for ${m.original_name}`} className="rounded border border-line px-2 py-1" />
+                      <button className="rounded border border-ink px-3 py-1.5">Save</button>
+                    </form>
+                  ))}
+                </details>
+              )}
+              {actor.recapEditor && (
+                <details className="rounded border border-line p-3">
+                  <summary className="cursor-pointer">Add a confirmed figure for the impact card</summary>
+                  <p className="mt-2 text-ink-soft">Only a figure someone has checked, with its source and period. Leave this empty and the impact card is left out.</p>
+                  <form action={saveImpact} className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <input type="hidden" name="storyId" value={id} />
+                    <input type="hidden" name="renderId" value={render!.id} />
+                    <input name="heading" maxLength={30} placeholder="Heading, e.g. Verified outcome" className="rounded border border-line px-2 py-1" />
+                    <input name="value" required maxLength={8} placeholder="Figure, e.g. 40%" className="rounded border border-line px-2 py-1" />
+                    <input name="description" required maxLength={26} placeholder="What it measures" className="rounded border border-line px-2 py-1" />
+                    <input name="sourcePeriod" required maxLength={60} placeholder="Source and period" className="rounded border border-line px-2 py-1" />
+                    <button className="rounded border border-ink px-3 py-1.5 sm:col-span-2">Save and remake the cards</button>
+                  </form>
+                </details>
+              )}
+            </div>
+          )}
         </section>
 
         <section className={box} aria-labelledby="notes">
@@ -218,7 +347,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
         <section className={box}>
           <h2 className="font-medium">Publication package</h2>
           {pkgUrl ? (
-            <p className="mt-2 text-sm"><a href={pkgUrl} className="underline">Download the package</a> (films, subtitles, thumbnail, story sheet with verbatim quotes, approval record). Nothing is posted automatically.</p>
+            <p className="mt-2 text-sm"><a href={pkgUrl} className="underline">Download the package</a> (films, subtitles, thumbnail, checked social cards, story sheet with verbatim quotes, approval record). Nothing is posted automatically.</p>
           ) : (
             <p className="mt-2 text-sm text-ink-soft">Built automatically once all three approvals are in.</p>
           )}

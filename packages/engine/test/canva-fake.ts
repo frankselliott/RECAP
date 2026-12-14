@@ -51,6 +51,7 @@ export function fakeCanva(o: FakeCanvaOptions = {}) {
     const p = url.pathname.replace("/rest/v1", "");
     let m: RegExpExecArray | null;
     if ((m = /^\/brand-templates\/([^/]+)\/dataset$/.exec(p))) return json(200, { dataset: o.dataset ?? {} });
+    if ((m = /^\/designs\/([^/]+)\/dataset$/.exec(p))) return json(200, { dataset: o.dataset ?? {} });
     if (p === "/asset-uploads" && method === "POST") {
       const name = Buffer.from(JSON.parse(headers["asset-upload-metadata"]!).name_base64, "base64").toString();
       return startJob({ status: "success", asset: { id: `asset-${n + 1}`, type: name.includes("frame") ? "image" : "video", name } });
@@ -58,7 +59,10 @@ export function fakeCanva(o: FakeCanvaOptions = {}) {
     if ((m = /^\/asset-uploads\/(.+)$/.exec(p))) return pollJob(m[1]!);
     if (p === "/autofills" && method === "POST") return startJob({ status: "success", result: { type: "create_design", design: { id: `DESIGN${n + 1}`, url: `https://www.canva.com/design/DESIGN${n + 1}/edit`, thumbnail: { url: "https://export.example/thumb.png" } } } });
     if ((m = /^\/autofills\/(.+)$/.exec(p))) return pollJob(m[1]!);
-    if (p === "/exports" && method === "POST") return startJob(o.exportError ? { status: "failed", error: o.exportError } : { status: "success", urls: ["https://export.example/file?sig=abc"] });
+    if (p === "/exports" && method === "POST") {
+      const pages = ((body as { format?: { pages?: number[] } }).format?.pages ?? [1]).length;
+      return startJob(o.exportError ? { status: "failed", error: o.exportError } : { status: "success", urls: Array.from({ length: pages }, (_, k) => `https://export.example/file-${k + 1}?sig=abc`) });
+    }
     if ((m = /^\/exports\/(.+)$/.exec(p))) return pollJob(m[1]!);
     return json(404, { code: "not_found", message: p });
   }) as unknown as typeof fetch;

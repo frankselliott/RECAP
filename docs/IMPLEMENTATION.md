@@ -120,3 +120,21 @@ packages/engine: vitest run (2026-12-14)
  Test Files  6 passed (6)
       Tests  66 passed (66)
 ```
+
+## Canva integration supplement
+
+Folded into the existing build (no restart): see [CANVA.md](CANVA.md) for the flow, the registry,
+the acceptance table with evidence categories, setup and the smoke test.
+
+* Engine: `canva-registry.ts` (versioned registry, protected masters, guard zones measured on real
+  exports), `canva-content.ts` (content from approved material only, preflight, crop check, input
+  hash, overflow check on exported PNGs), `canva.ts` (`create_from_design`, design dataset, page
+  exports, protected-id guard).
+* Database: `20261214020000_canva_outputs.sql` (`canva_outputs`, sealed `canva_connections`,
+  OAuth state, association website and call to action, `stories.confirmed_impact`).
+* Worker: `canva` job after each first cut; package includes only confirmed cards.
+* Web: Canva settings page (status, connect, registry), OAuth routes, review-page cards with
+  speaker names, confirmed figure, remake and confirm.
+* Demo associations renamed to the supplement's fictional brands (Coastal Renewables Network,
+  Regional Clean Power Alliance) with example.org websites.
+* Tests: engine 88, studio 20; e2e-canva 9/9 (Canva simulated), e2e-contributor 10/10, e2e-review 12/12.

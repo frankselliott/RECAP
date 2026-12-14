@@ -61,7 +61,7 @@ describe("Canva client against a fake of the documented API (not a real Canva ac
 
     const design = await c.autofill("TPL1", { VIDEO: { type: "video", asset_id: asset.id }, HEADLINE: { type: "text", text: "Hello" } }, "Story");
     const af = fake.log.find((l) => l.path.endsWith("/autofills") && l.method === "POST")!;
-    expect(af.body).toMatchObject({ brand_template_id: "TPL1", data: { VIDEO: { type: "video", asset_id: asset.id } } });
+    expect(af.body).toMatchObject({ type: "create_from_brand_template", brand_template_id: "TPL1", data: { VIDEO: { type: "video", asset_id: asset.id } } });
     expect(design.editUrl).toMatch(/canva\.com\/design\/.+\/edit/);
 
     const urls = await c.export(design.id, { type: "mp4", quality: "horizontal_1080p" });
@@ -70,7 +70,21 @@ describe("Canva client against a fake of the documented API (not a real Canva ac
     await c.download(urls[0]!, join(dir, "out.mp4"));
     expect([...(await readFile(join(dir, "out.mp4")))]).toEqual([1, 2, 3]);
     // The pre-signed export URL must not receive our bearer token.
-    expect(fake.log.find((l) => l.path === "/file")!.headers.authorization).toBeUndefined();
+    expect(fake.log.find((l) => l.path === "/file-1")!.headers.authorization).toBeUndefined();
+  });
+
+  it("creates a NEW design from an existing design (never update_design) and exports chosen pages", async () => {
+    const fake = fakeCanva({ dataset });
+    const c = new CanvaClient({ token: async () => "tok", fetch: fake.fetch, sleep: noSleep, protectedIds: new Set(["DVARIANT"]) });
+    expect(await c.getDesignDataset("DVARIANT")).toEqual(dataset);
+    expect(fake.log.at(-1)!.path).toBe("/rest/v1/designs/DVARIANT/dataset");
+    const d = await c.autofill({ designId: "DVARIANT" }, { HEADLINE: { type: "text", text: "Hi" } }, "Story v2");
+    const af = fake.log.find((l) => l.path.endsWith("/autofills") && l.method === "POST")!;
+    expect(af.body).toEqual({ type: "create_from_design", design_id: "DVARIANT", title: "Story v2", data: { HEADLINE: { type: "text", text: "Hi" } } });
+    expect(d.id).not.toBe("DVARIANT");
+    expect(fake.log.some((l) => JSON.stringify(l.body ?? "").includes("update_design"))).toBe(false);
+    const urls = await c.export(d.id, { type: "png", pages: [1, 2, 4] });
+    expect(urls).toHaveLength(3);
   });
 
   it("waits and retries after a 429", async () => {

@@ -20,22 +20,32 @@ export interface DemoAssociation {
   slug: string;
   name: string;
   country: string;
+  website: string;
+  cta: { headline: string; action: string };
   brand: { primary: string; accent: string; text: string; background: string; heading: string; body: string; logo: string; lowerThird: "bar" | "minimal"; captions: "boxed" | "outline" };
 }
 
-/** Two fictional associations with deliberately different identities. */
+/**
+ * Two fictional associations with deliberately different identities. Names, colours and
+ * websites come from the Canva integration supplement's fictional brands; the websites use
+ * the reserved example.org domain.
+ */
 export const DEMO_ASSOCIATIONS: DemoAssociation[] = [
   {
-    slug: "demo-solar-assoc",
-    name: "Demo Solar Industry Association (illustrative)",
+    slug: "coastal-renewables-network",
+    name: "Coastal Renewables Network (fictional)",
     country: "Illustrative country A",
-    brand: { primary: "#0B4F6C", accent: "#F2A541", text: "#FFFFFF", background: "#10202B", heading: "DejaVu Sans", body: "DejaVu Sans", logo: "logo.png", lowerThird: "bar", captions: "boxed" },
+    website: "coastal-renewables.example.org",
+    cta: { headline: "Planning rooftop solar?", action: "Ask us for the finance checklist" },
+    brand: { primary: "#113D4B", accent: "#D6F269", text: "#FFFFFF", background: "#0B262F", heading: "DejaVu Sans", body: "DejaVu Sans", logo: "logo.png", lowerThird: "bar", captions: "boxed" },
   },
   {
-    slug: "demo-storage-alliance",
-    name: "Sample Storage Alliance (illustrative)",
+    slug: "regional-clean-power-alliance",
+    name: "Regional Clean Power Alliance (fictional)",
     country: "Illustrative country B",
-    brand: { primary: "#7A2E1F", accent: "#F2C14E", text: "#FFFFFF", background: "#1E2A38", heading: "Caladea", body: "Carlito", logo: "logo-b.png", lowerThird: "minimal", captions: "outline" },
+    website: "regional-clean-power.example.org",
+    cta: { headline: "Planning battery storage?", action: "Ask us about the connection process" },
+    brand: { primary: "#542C56", accent: "#F0A549", text: "#FFFFFF", background: "#2A1A2B", heading: "Caladea", body: "Carlito", logo: "logo-b.png", lowerThird: "minimal", captions: "outline" },
   },
 ];
 
@@ -76,7 +86,8 @@ export async function ensureEditor(sb: SupabaseClient): Promise<string> {
 
 export async function ensureAssociation(sb: SupabaseClient, a: DemoAssociation, editorId: string, fixturesDir: string): Promise<string> {
   const existing = await sb.from("associations").select("id").eq("slug", a.slug).maybeSingle();
-  const id = existing.data?.id ?? must(await sb.from("associations").insert({ slug: a.slug, name: a.name, country: a.country, illustrative: true, default_language: "en" }).select("id").single(), "association").id;
+  const id = existing.data?.id ?? must(await sb.from("associations").insert({ slug: a.slug, name: a.name, country: a.country, illustrative: true, default_language: "en", website: a.website, cta_headline: a.cta.headline, cta_action: a.cta.action }).select("id").single(), "association").id;
+  await sb.from("associations").update({ website: a.website, cta_headline: a.cta.headline, cta_action: a.cta.action }).eq("id", id);
   const logoPath = `${id}/brand/${a.brand.logo}`;
   await sb.storage.from("media").upload(logoPath, await readFile(resolve(fixturesDir, a.brand.logo)), { contentType: "image/png", upsert: true });
   const have = await sb.from("brand_profiles").select("id").eq("association_id", id).limit(1);

@@ -34,7 +34,7 @@ export class RetryLater extends Error {
 }
 
 /** Download a private object to the worker's media root (cached by storage path). */
-async function fetchObject(sb: SupabaseClient, cfg: WorkerConfig, path: string): Promise<string> {
+export async function fetchObject(sb: SupabaseClient, cfg: WorkerConfig, path: string): Promise<string> {
   const dest = join(cfg.workDir, "media", path);
   try {
     if ((await stat(dest)).size > 0) return dest;
@@ -164,6 +164,9 @@ export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { 
     );
   }
 
+  // Canva outputs for this render (never blocks the FFmpeg path; skipped quietly if Canva is off).
+  if (report.status === "rendered") await sb.from("jobs").insert({ kind: "canva", story_id: story.id, dedupe_key: `canva:${render.id}`, payload: { renderId: render.id } });
+
   const status = report.status === "rendered" ? "first-cut-ready" : report.status === "needs-material" ? "needs-material" : "failed";
   const next = report.status === "rendered" ? "Review the first cut" : report.needs.join(" ") || report.error || "Check the first-cut report";
   await sb.from("stories").update({ status, next_action: next.slice(0, 300), updated_at: new Date().toISOString() }).eq("id", story.id);
@@ -202,6 +205,22 @@ export async function packageJob(sb: SupabaseClient, cfg: WorkerConfig, job: { i
     await writeFile(join(root, name), await readFile(local));
     included.push(name);
   }
+  // Canva social cards: only outputs a person has visually confirmed go in the package.
+  const { data: canvaRows } = await sb.from("canva_outputs").select("status, design_id, edit_url, previews, problems, omitted, confirmed_at, component_key").eq("render_id", render.id).order("created_at", { ascending: false });
+  const canva = canvaRows?.[0];
+  const canvaLines: string[] = [];
+  if (canva?.status === "ready") {
+    await mkdir(join(root, "canva-social-cards"), { recursive: true });
+    for (const [pageNo, path] of Object.entries(canva.previews as Record<string, string>)) {
+      const name = `canva-social-cards/card-${pageNo}.png`;
+      await writeFile(join(root, name), await readFile(await fetchObject(sb, cfg, path)));
+      included.push(name);
+    }
+    canvaLines.push(`Social cards generated in Canva from the association's template and checked by a reviewer. Editable design: ${canva.edit_url}`);
+    for (const o of canva.omitted as Array<{ role: string; reason: string }>) canvaLines.push(`- Not included: ${o.role.split(":")[0]}. ${o.reason}`);
+  } else if (canva) {
+    canvaLines.push(`No Canva social cards in this package (status: ${canva.status}). ${(canva.problems as string[]).join(" ")}`.trim());
+  }
   const edl = JSON.parse(await readFile(await fetchObject(sb, cfg, report.files["edl.json"]!), "utf8")) as { tracks: { dialogue: Array<{ transcript: string; timelineStart: number }> }; graphics: Array<{ kind: string; primaryText?: string; secondaryText?: string }> };
   const speakers = [...new Map(edl.graphics.filter((g) => g.kind === "lower-third" && g.primaryText).map((g) => [g.primaryText!, g.secondaryText])).entries()];
   const summary = (brief?.content as { summary?: string } | undefined)?.summary ?? "";
@@ -224,6 +243,7 @@ export async function packageJob(sb: SupabaseClient, cfg: WorkerConfig, job: { i
     ...speakers.map(([n, r]) => (n === "Speaker" ? "- Speaker name not provided: add it before posting." : `- ${n}${r ? `, ${r}` : ""}`)),
     ...(links ?? []).map((l) => `- Filmed by: ${l.label ?? "Contributor"}`),
     "",
+    ...(canvaLines.length ? ["## Social cards", ...canvaLines, ""] : []),
     "## Before posting",
     "- Post from the association's own accounts. This package is never published automatically.",
     "- Use the subtitle files (.srt) when uploading, so captions stay accurate.",
@@ -239,6 +259,7 @@ export async function packageJob(sb: SupabaseClient, cfg: WorkerConfig, job: { i
     factChecks: checks ?? [],
     contributorConsent: (links ?? []).map((l) => ({ label: l.label, consentAt: l.processing_consent_at, submittedAt: l.submitted_at })),
     files: included,
+    canva: canva ? { status: canva.status, designId: canva.design_id, confirmedAt: canva.confirmed_at } : null,
     builtAt: new Date().toISOString(),
   };
   await writeFile(join(root, "approval-record.json"), JSON.stringify(record, null, 2) + "\n");

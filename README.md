@@ -15,7 +15,7 @@ for the checklist, test evidence and what is blocked.
 | Gate | State |
 | --- | --- |
 | 1. Prove a real film | Engine, transcription (local Whisper working; hosted adapters ready), editorial selection and the automatic first-cut job work end to end on **synthetic material** (computer voice, test patterns). A real editorial demonstration is blocked on consented footage; AI selection is waiting for Anthropic credentials (rule-based planner used meanwhile). |
-| 2. Branded production | Canva Connect adapter built to the documented API and tested against a fake of it; **real Canva not yet tested** (no credentials). Deterministic FFmpeg branded fallback tested for two different associations. See [docs/CANVA.md](docs/CANVA.md). |
+| 2. Branded production | Deterministic FFmpeg branded output for two associations. Canva: versioned component registry, per-association variants, social cards per story version with preflight and post-export layout checks, review and package wiring. Checked live on the Canva Test account through the Canva connector and end to end in the app with Canva simulated; **Story Studio's own Canva connection not yet run against the real account** (needs the integration's client ID and secret). See [docs/CANVA.md](docs/CANVA.md). |
 | 3. Contributor journey | Web app, private storage, secure links, resumable phone uploads, automatic checks and the automatic first cut work end to end locally (10 of 10 checks, synthetic material). Not yet deployed: needs a hosted Supabase project. |
 | 4. Review and repeatability | Review page with timecoded notes, a fact check against the brief, three-stage approval (RECAP, association, featured organisation via its own link) and an automatic publication package. A second fictional association produced its own branded first cut with no code change (12 of 12 checks, synthetic material). |
 | 5. Polish and demonstrate | Not started |
@@ -73,3 +73,5 @@ npx tsx scripts/studio/e2e-review.ts             # review, approvals, package an
 | `ANTHROPIC_API_KEY`, or the Workload Identity Federation variables (`ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_IDENTITY_TOKEN_FILE`) | Enables Claude editorial selection; without them the rule-based planner is used |
 | `PLANNER=rule-based` | Force the rule-based planner |
 | `CANVA_CLIENT_ID`, `CANVA_CLIENT_SECRET` | Canva Connect integration (server-side only) |
+| `CANVA_TOKEN_KEY` | 32 random bytes, base64: encrypts stored Canva tokens (server-side only) |
+| `CANVA_REGISTRY_PATH` | Optional JSON file replacing the built-in Canva component registry |
