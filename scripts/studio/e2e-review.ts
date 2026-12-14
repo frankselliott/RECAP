@@ -205,11 +205,12 @@ await check("editor: confirms the fact and leaves a timecoded note (notes don't 
   await page.fill('input[name="body"]', "Trim the pause before this answer.");
   await Promise.all([page.waitForLoadState("networkidle"), page.click('button:has-text("Add note")')]);
   await page.goto(reviewA);
-  await page.click('[data-testid="more"] > summary');
-  assert.match((await page.textContent('[data-testid="more"]')) ?? "", /Trim the pause before this answer/);
+  // Notes sit beside the running order (style guide), and a marker on the film points at each one.
+  assert.match((await page.textContent('[data-testid="notes"]')) ?? "", /Trim the pause before this answer/);
+  assert.ok((await page.locator('[data-testid="film-markers"] button').count()) > 0, "no markers on the film");
   await Promise.all([page.waitForLoadState("networkidle"), page.click('button:has-text("Approve (RECAP editor)")')]);
   await page.goto(reviewA);
-  assert.match((await page.textContent("aside")) ?? "", /RECAP editorApproved/);
+  assert.match((await page.textContent("aside")) ?? "", /RECAP editorCleared/);
   await page.screenshot({ path: `${OUT}/review-editorial-approved.png`, fullPage: true });
   await ctx.close();
   return `${facts} fact(s) confirmed`;
@@ -229,7 +230,7 @@ await check("editor also asks the featured organisation to review (optional thir
   await page.fill('[data-testid="featured-review"] input[name="organisation"]', "Illustrative Food Processing Co.");
   await Promise.all([page.waitForURL(/reviewLink=/), page.click('button:has-text("Create review link")')]);
   featuredLink = await page.inputValue('input[readonly]');
-  assert.match((await page.textContent("aside")) ?? "", /Featured organisationWaiting/);
+  assert.match((await page.textContent("aside")) ?? "", /Featured organisation(Not yet|Waiting)/);
   await ctx.close();
   assert.match(featuredLink, /\/r\/[A-Za-z0-9_-]{43}$/);
 });
@@ -239,7 +240,7 @@ await check("association reviewer approves their own association's story", async
   await page.goto(reviewA);
   await Promise.all([page.waitForLoadState("networkidle"), page.click('button:has-text("Approve (Association)")')]);
   await page.goto(reviewA);
-  assert.match((await page.textContent("aside")) ?? "", /AssociationApproved/);
+  assert.match((await page.textContent("aside")) ?? "", /AssociationCleared/);
   const { data: st } = await sb.from("stories").select("status").eq("id", A.storyId).single();
   assert.equal(st?.status, "awaiting-featured-org");
   await ctx.close();
@@ -251,7 +252,7 @@ await check("the featured organisation approves without an account", async () =>
   await p.goto(featuredLink);
   await p.screenshot({ path: `${OUT}/featured-org-review.png`, fullPage: true });
   await p.fill('input[name="name"]', "Placeholder Reviewer");
-  await Promise.all([p.waitForURL(/done=1|error=/), p.click('button:has-text("Approve for publication")')]);
+  await Promise.all([p.waitForURL(/done=1|error=/), p.click('button:has-text("Approve my part")')]);
   assert.match(p.url(), /done=1/, p.url());
   await anon.close();
   const { data: st } = await sb.from("stories").select("status").eq("id", A.storyId).single();

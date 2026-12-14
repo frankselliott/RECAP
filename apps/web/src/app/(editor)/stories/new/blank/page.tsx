@@ -73,7 +73,7 @@ export default async function NewStory({ searchParams }: { searchParams: Promise
   const formats = Object.values(FORMATS);
   return (
     <main className="max-w-2xl">
-      <h1 className="font-serif text-3xl">New story from scratch</h1>
+      <h1 className="text-3xl font-bold tracking-tight">New story from scratch</h1>
       <p className="mt-2 text-ink-soft">Five things are needed. Everything else is optional and makes the brief better.</p>
       {error && <p className="mt-4 rounded bg-alert-soft p-3 text-sm">Please check the required fields.</p>}
       <form action={createStory} className="mt-6 space-y-5">
@@ -109,7 +109,7 @@ export default async function NewStory({ searchParams }: { searchParams: Promise
           <legend className="text-sm font-medium">How will it be filmed?</legend>
           <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {CAPTURE.map((c, i) => (
-              <label key={c.id} className="cursor-pointer rounded-lg border border-line bg-card p-3 text-sm has-[:checked]:border-ink has-[:checked]:ring-2 has-[:checked]:ring-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink">
+              <label key={c.id} className="cursor-pointer border-t border-line py-3 text-sm has-[:checked]:border-ink has-[:checked]:ring-2 has-[:checked]:ring-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink">
                 <input type="radio" name="captureMethod" value={c.id} defaultChecked={i === 0} className="sr-only" />
                 <span aria-hidden className="block h-12 text-ink" dangerouslySetInnerHTML={{ __html: c.icon }} />
                 <span className="mt-2 block font-medium">{c.label}</span>
@@ -174,7 +174,7 @@ export default async function NewStory({ searchParams }: { searchParams: Promise
             </label>
           </div>
         </details>
-        <SubmitButton pending="Drafting the brief…" className="rounded bg-ink px-5 py-2.5 font-medium text-white disabled:opacity-60">Create story and draft the brief</SubmitButton>
+        <SubmitButton pending="Drafting the brief…" className="rounded-full bg-night-900 px-5 py-2.5 font-medium text-white disabled:opacity-60">Create story and draft the brief</SubmitButton>
         <p className="text-xs text-ink-soft">Drafting the brief can take up to half a minute.</p>
       </form>
     </main>

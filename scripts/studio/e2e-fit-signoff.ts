@@ -48,8 +48,11 @@ await worker();
 
 const { data: held } = await sb.from("stories").select("status, next_action").eq("id", S.storyId).single();
 assert.equal(held!.status, "needs-material", JSON.stringify(held));
-assert.match(held!.next_action, /right file|never mentions/i);
-ok(`a mismatched interview holds the cut: "${held!.next_action}"`);
+assert.match(held!.next_action, /Check the interview/i);
+const { data: heldRender } = await sb.from("renders").select("report").eq("story_id", S.storyId).order("version", { ascending: false }).limit(1).single();
+const heldFit = (heldRender!.report as { fit?: { reason: string } }).fit;
+assert.match(heldFit?.reason ?? "", /right file|never mentions/i);
+ok(`a mismatched interview holds the cut, and the next action says so: "${held!.next_action}" (${heldFit!.reason})`);
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });

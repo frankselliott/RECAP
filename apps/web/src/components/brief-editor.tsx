@@ -82,7 +82,7 @@ export function BriefEditor(p: { brief: EditableBrief; shotOptions: { id: string
       </fieldset>
 
       <div className="flex flex-wrap items-center gap-3">
-        <SubmitButton pending="Saving…" disabled={!interviewOk} className="rounded border border-ink px-4 py-2 text-sm font-medium disabled:opacity-40">Save changes</SubmitButton>
+        <SubmitButton pending="Saving…" disabled={!interviewOk} className="rounded-full border border-ink px-4 py-2 text-sm font-medium disabled:opacity-40">Save changes</SubmitButton>
         <span className="text-xs text-ink-soft">Saving keeps the earlier version. Approve when it's right.</span>
       </div>
     </form>

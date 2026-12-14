@@ -129,6 +129,7 @@ const OpenAIVerboseSchema = z
     language: z.string().optional(),
     duration: z.number().optional(),
     words: z.array(z.object({ word: z.string(), start: z.number(), end: z.number() }).passthrough()).optional(),
+    segments: z.array(z.object({ start: z.number(), end: z.number(), text: z.string() }).passthrough()).optional(),
   })
   .passthrough();
 
@@ -145,8 +146,35 @@ export function parseOpenAIVerbose(raw: unknown, model: string): Transcript {
     model,
     language: ISO_FROM_NAME[lang] ?? lang,
     durationSec: r.duration,
-    words: tidyWords(r.words.map((w) => ({ start: w.start, end: w.end, text: w.word }))),
+    words: tidyWords(punctuateFromSegments(r.words.map((w) => ({ start: w.start, end: w.end, text: w.word })), r.segments ?? [])),
   };
+}
+
+const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/**
+ * whisper-1 returns word timings without punctuation, but its segment text is punctuated.
+ * Carry each segment's punctuation and capitals onto the timed words, matching in order,
+ * so excerpts can be cut on whole sentences. Words that don't line up are left as they are.
+ */
+export function punctuateFromSegments(words: Array<{ start: number; end: number; text: string }>, segments: Array<{ start: number; end: number; text: string }>) {
+  if (!segments.length) return words;
+  const tokens = segments.flatMap((s) => s.text.trim().split(/\s+/).filter(Boolean));
+  const out = words.map((w) => ({ ...w }));
+  let j = 0;
+  for (const w of out) {
+    const target = bare(w.text);
+    if (!target) continue;
+    // Look a few tokens ahead so one mismatch doesn't throw the rest out of step.
+    for (let k = j; k < Math.min(tokens.length, j + 4); k++) {
+      if (bare(tokens[k]!) === target) {
+        w.text = tokens[k]!;
+        j = k + 1;
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 export class OpenAIWhisperTranscriber implements Transcriber {
@@ -167,6 +195,9 @@ export class OpenAIWhisperTranscriber implements Transcriber {
       form.append("timestamp_granularities[]", "word");
       form.append("timestamp_granularities[]", "segment");
       if (opts.language) form.set("language", opts.language);
+      // A punctuated prompt nudges whisper-1 to keep punctuation in its segment text (English only,
+      // so it never pulls another language towards English).
+      if (!opts.language || opts.language === "en") form.set("prompt", "Hello, and welcome. This is an interview; please keep the punctuation.");
       const res = await (this.cfg.fetch ?? fetch)(`${this.cfg.baseUrl ?? "https://api.openai.com"}/v1/audio/transcriptions`, {
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}` },

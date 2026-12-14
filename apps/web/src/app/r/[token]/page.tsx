@@ -48,7 +48,7 @@ export default async function FeaturedReview({ params, searchParams }: { params:
   if (!ctx) {
     return (
       <main className="mx-auto max-w-lg px-5 py-16">
-        <h1 className="font-serif text-2xl">This review link is no longer active</h1>
+        <h1 className="text-2xl font-bold tracking-tight">This review link is no longer active</h1>
         <p className="mt-3 text-ink-soft">It may have expired or been replaced. Please ask the person who sent it for a new link.</p>
       </main>
     );
@@ -67,8 +67,9 @@ export default async function FeaturedReview({ params, searchParams }: { params:
 
   return (
     <main className="mx-auto max-w-2xl px-5 py-8">
-      <p className="text-sm text-ink-soft">{(story!.associations as unknown as { name: string }).name} would like your approval</p>
-      <h1 className="font-serif text-3xl">{story!.title}</h1>
+      <p className="font-mono text-xs uppercase tracking-[0.12em] text-ink-soft">{(story!.associations as unknown as { name: string }).name} · for {ctx.organisation}</p>
+      <h1 className="mt-1 text-3xl font-bold tracking-tight">Are you happy with how you appear?</h1>
+      <p className="mt-1 text-lg font-semibold">{story!.title}</p>
       {story!.illustrative && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs">Illustrative demonstration</p>}
       <p className="mt-3 text-sm">Please watch the film and check that what is said about {ctx.organisation} is accurate. You can leave notes at any moment in the film.</p>
       {q.error && <p role="alert" data-testid="page-error" className="mt-3 rounded bg-alert-soft p-3 text-sm text-alert">{q.error}</p>}
@@ -77,13 +78,13 @@ export default async function FeaturedReview({ params, searchParams }: { params:
         <ReviewPlayer films={films} action={addNote} hidden={{ token }} />
         {q.noted && <p className="mt-2 text-sm text-ok">Note saved. Thank you.</p>}
       </div>
-      <section className="mt-6 rounded-lg border border-line bg-card p-5">
-        <h2 className="font-medium">What is said in the film</h2>
-        <ul className="mt-2 space-y-2 text-sm">
-          {lines.map((e, i) => <li key={i}><span className="font-mono text-xs text-ink-soft">{fmtTime(e.timelineStart)}</span> “{e.transcript}”</li>)}
+      <section className="mt-6 border-t border-line py-5">
+        <h2 className="text-xs font-semibold uppercase tracking-[0.12em]">What is said in the film</h2>
+        <ul className="mt-2 divide-y divide-line border-y border-line text-sm">
+          {lines.map((e, i) => <li key={i} className="grid grid-cols-[4rem_1fr] gap-2 py-2"><span className="font-mono text-xs text-ink-soft">{fmtTime(e.timelineStart)}</span> <span>“{e.transcript}”</span></li>)}
         </ul>
       </section>
-      <section className="mt-6 rounded-lg border border-line bg-card p-5">
+      <section className="mt-6 border-t border-line py-5">
         {decided || q.done ? (
           <p className="text-sm">{decided === "approved" ? "You approved this film. Thank you." : "Thank you. Your requested changes have been sent to the team."}</p>
         ) : (
@@ -91,10 +92,11 @@ export default async function FeaturedReview({ params, searchParams }: { params:
             <input type="hidden" name="token" value={token} />
             <label className="block text-sm">Your name <input name="name" required maxLength={120} className="mt-1 w-full rounded border border-line px-2 py-1" /></label>
             <label className="block text-sm">Comments (needed if you ask for changes) <textarea name="note" rows={3} className="mt-1 w-full rounded border border-line px-2 py-1" /></label>
-            <div className="flex flex-wrap gap-2">
-              <button name="decision" value="approved" disabled={superseded} className="rounded bg-ink px-4 py-2 text-sm text-white disabled:opacity-40">Approve for publication</button>
-              <button name="decision" value="changes-requested" disabled={superseded} className="rounded border border-ink px-4 py-2 text-sm disabled:opacity-40">Ask for changes</button>
+            <div className="grid gap-2">
+              <button name="decision" value="approved" disabled={superseded} className="w-full rounded-full bg-green-500 px-5 py-3.5 text-base font-semibold text-ink hover:bg-green-600 disabled:opacity-40">Approve my part</button>
+              <button name="decision" value="changes-requested" disabled={superseded} className="w-full rounded-full border-2 border-ink px-5 py-3 text-base font-semibold disabled:opacity-40">Ask for a change</button>
             </div>
+            <p className="text-xs text-ink-soft">Approving says what is said about {ctx.organisation} is accurate. Nothing is published until everyone has signed off.</p>
           </form>
         )}
       </section>

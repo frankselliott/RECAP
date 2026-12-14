@@ -112,7 +112,7 @@ await check("the review page shows version 2 and the version history", async () 
   await page.fill('input[name="password"]', DEMO_EDITOR.password);
   await Promise.all([page.waitForURL(`${APP}/`), page.click('button:has-text("Sign in")')]);
   await page.goto(`${APP}/stories/${s.storyId}/review`);
-  assert.match((await page.textContent("h1")) ?? "", /Review version 2/);
+  assert.match((await page.textContent('[data-testid="kicker"]')) ?? "", /Version 2/);
   await page.click('[data-testid="more"] > summary');
   const aside = (await page.textContent('[data-testid="more"]')) ?? "";
   assert.match(aside, /Version 1/);

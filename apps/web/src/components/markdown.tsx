@@ -8,7 +8,7 @@ export function Markdown({ text }: { text: string }) {
       {blocks.map((b, i) => {
         const lines = b.split("\n").filter(Boolean);
         if (!lines.length) return null;
-        if (lines[0]!.startsWith("# ")) return <h3 key={i} className="font-serif text-xl">{inline(lines[0]!.slice(2))}{rest(lines.slice(1))}</h3>;
+        if (lines[0]!.startsWith("# ")) return <h3 key={i} className="text-xl font-bold tracking-tight">{inline(lines[0]!.slice(2))}{rest(lines.slice(1))}</h3>;
         if (lines[0]!.startsWith("## ")) return (
           <Fragment key={i}>
             <h4 className="pt-2 font-medium">{inline(lines[0]!.slice(3))}</h4>

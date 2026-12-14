@@ -10,6 +10,7 @@ import { requireUser } from "@/lib/supabase/server";
 const Flow = z.object({
   idempotencyKey: z.string().regex(/^[0-9a-f-]{36}$/),
   role: z.enum(["recap", "member"]),
+  headline: z.string().trim().min(3).max(120).optional(),
   organisation: z.string().min(1),
   outputs: z.array(z.enum(OUTPUTS)).min(1).max(4),
   idea: z.string().min(1),
@@ -91,7 +92,7 @@ export async function createFromFlow(form: FormData) {
   });
   if (!parsed.success) redirect("/stories/new?error=" + encodeURIComponent("Some answers are too short or too long. Check them and try again."));
   const req = parsed.data;
-  const title = `${org.name}: ${idea.name.replace(/^An? /, "")}${products.length ? `, ${products.map((p) => p.name).join(" and ")}` : ""}`.replace(/: (\w)/, (_, c: string) => `: ${c.toUpperCase()}`).slice(0, 120);
+  const title = f.headline ?? `${org.name}: ${idea.name.replace(/^An? /, "")}${products.length ? `, ${products.map((p) => p.name).join(" and ")}` : ""}`.replace(/: (\w)/, (_, c: string) => `: ${c.toUpperCase()}`).slice(0, 120);
   const { data: story, error } = await sb
     .from("stories")
     .insert({ association_id: assoc.id, title, format: req.format, entry_point: req.entryPoint, capture_method: req.captureMethod, request: req, due_date: req.targetDate, priority: "supporting", illustrative: true, created_by: user.id, idempotency_key: f.idempotencyKey, currency: assoc.default_currency, next_action: "Review and approve the brief" })

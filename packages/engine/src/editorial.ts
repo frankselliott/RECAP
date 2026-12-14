@@ -108,12 +108,12 @@ export const SelectionSchema = z.object({
     .describe("Supporting footage laid over the words it illustrates. Only use footage that matches what is being said."),
   coldOpenAssetId: z.string().nullable().describe("Optional supporting clip to establish the place before anyone speaks, or null."),
   endCard: z.object({
-    title: z.string().describe("Short call to action that matches the stated desired outcome. No facts that are not in the transcript."),
+    title: z.string().describe("ON-SCREEN text viewers will see: a short, warm line that matches the stated desired outcome, in the story's own words. No facts that are not in the transcript, and never a note to the editor."),
     subtitle: z.string().nullable(),
   }),
   editorNotes: z
     .array(z.string())
-    .describe("Accuracy concerns, missing evidence, claims that need a source, and anything the editor must check before approval."),
+    .describe("PRIVATE notes for the editor, never shown on screen: accuracy concerns, missing evidence, claims that need a source, and anything the editor must check before approval."),
 });
 export type Selection = z.infer<typeof SelectionSchema>;
 
@@ -157,12 +157,17 @@ export function planFromSelection(input: PlanningInput, sel: Selection, planner:
     if (!a || !b) return issues.push(`Excerpt ${k + 1} refers to a speech unit that does not exist; dropped.`);
     if (a.assetId !== b.assetId || b.i < a.i) return issues.push(`Excerpt ${k + 1} spans interviews or runs backwards; dropped.`);
     const us = unitsByAsset.get(a.assetId)!;
-    const range = us.slice(a.i, b.i + 1);
+    // Whole sentences only: start where a sentence starts and stop where one ends, extending
+    // into the next unused unit or trimming back when needed. Never end on "...that makes the".
+    const span = wholeSentences(us, a.i, b.i, used);
+    if (!span) return issues.push(`Excerpt ${k + 1} could not be cut on whole sentences; dropped.`);
+    if (span.from !== a.i || span.to !== b.i) issues.push(`Excerpt ${k + 1} was adjusted to start and end on whole sentences.`);
+    const range = us.slice(span.from, span.to + 1);
     if (range.some((u) => used.has(u.id))) return issues.push(`Excerpt ${k + 1} repeats words already used; dropped.`);
     range.forEach((u) => used.add(u.id));
     const words = range.flatMap((u) => u.words);
-    const prevEnd = us[a.i - 1]?.end ?? 0;
-    const nextStart = us[b.i + 1]?.start ?? interviewById.get(a.assetId)!.asset.durationSec;
+    const prevEnd = us[span.from - 1]?.end ?? 0;
+    const nextStart = us[span.to + 1]?.start ?? interviewById.get(a.assetId)!.asset.durationSec;
     // Handles: a breath before, a beat after, never into the neighbouring words.
     const sourceIn = r3(Math.max(prevEnd + 0.02, words[0]!.start - 0.12, 0));
     const sourceOut = r3(Math.min(nextStart - 0.02, words[words.length - 1]!.end + 0.18, interviewById.get(a.assetId)!.asset.durationSec));
@@ -181,19 +186,21 @@ export function planFromSelection(input: PlanningInput, sel: Selection, planner:
   });
   if (!excerpts.length) throw new PlanningError("No usable excerpts were selected.", issues);
 
-  const broll: NonNullable<EditorialPlan["broll"]> = [];
+  // The planner's suggestions first, then a hard rule: supporting footage over every join
+  // between excerpts and for at least a third of the film, whenever footage was supplied.
+  const wanted: Array<{ excerptId: string; s: SupportingInput; startSec?: number; purpose: string }> = [];
   sel.broll.forEach((b, k) => {
     const s = supportingById.get(b.assetId);
     const exId = excerptIdByIndex.get(b.excerptIndex);
     if (!s) return issues.push(`Supporting shot ${k + 1} refers to footage that was not supplied; dropped.`);
     if (!exId) return issues.push(`Supporting shot ${k + 1} points at an excerpt that was dropped; dropped.`);
-    const dur = s.asset.durationSec;
-    const len = Math.min(5, dur);
-    if (len < 1.2) return issues.push(`Supporting shot ${k + 1} is too short to use; dropped.`);
-    const start = r3(Math.min(Math.max(0, b.startSec), dur - len));
-    const vertical = s.asset.height > s.asset.width;
-    broll.push({ id: `b${broll.length + 1}`, assetId: s.asset.id, sourceIn: start, sourceOut: r3(start + len), supportsExcerptId: exId, purpose: b.purpose, framing: vertical ? "fit" : "fill" });
+    if (s.asset.durationSec < 1.2) return issues.push(`Supporting shot ${k + 1} is too short to use; dropped.`);
+    wanted.push({ excerptId: exId, s, startSec: b.startSec, purpose: b.purpose });
   });
+  const firstForSpeaker = new Set<string>();
+  const seenSpeaker = new Set<string>();
+  for (const e of excerpts) if (!seenSpeaker.has(e.assetId)) (seenSpeaker.add(e.assetId), firstForSpeaker.add(e.id));
+  const broll = coverWithBroll(excerpts, firstForSpeaker, wanted, input.supporting.filter((s) => s.asset.durationSec >= 1.5));
 
   let coldOpen: EditorialPlan["coldOpen"];
   if (sel.coldOpenAssetId) {
@@ -215,13 +222,164 @@ export function planFromSelection(input: PlanningInput, sel: Selection, planner:
     excerpts,
     broll,
     // A confirmed association call to action always wins over the planner's suggestion.
+    // Nothing written for the editor reaches the film: the planner's end card is used only when
+    // every word passes the on-screen check; otherwise the story's own title stands in.
     endCard: (() => {
-      const e = input.story.callToAction ?? { title: sel.endCard.title, subtitle: sel.endCard.subtitle ?? undefined };
-      return { title: clip(e.title, 80), ...(e.subtitle ? { subtitle: clip(e.subtitle, 120) } : {}) };
+      if (input.story.callToAction) {
+        const c = input.story.callToAction;
+        return { title: clip(c.title, 80), ...(c.subtitle ? { subtitle: clip(c.subtitle, 120) } : {}) };
+      }
+      const allowed = onScreenVocabulary(input);
+      const title = safeOnScreen(sel.endCard.title, allowed) ? sel.endCard.title : input.story.title;
+      if (title !== sel.endCard.title) issues.push("The suggested end card read like a note for the editor, so the story title is used instead.");
+      const sub = sel.endCard.subtitle && safeOnScreen(sel.endCard.subtitle, allowed) ? sel.endCard.subtitle : undefined;
+      return { title: clip(title, 80), ...(sub ? { subtitle: clip(sub, 120) } : {}) };
     })(),
     ...(input.disclosure ? { disclosure: input.disclosure } : {}),
   };
   return { plan, selection: sel, issues, provenance: planner };
+}
+
+const SENTENCE_END = /[.!?।]["')\]]?$/;
+
+/** True when a transcript carries sentence punctuation (some providers return bare words). */
+export function isPunctuated(words: Word[]): boolean {
+  if (words.length < 20) return words.some((w) => SENTENCE_END.test(w.text));
+  return words.filter((w) => SENTENCE_END.test(w.text)).length >= words.length / 60;
+}
+
+/**
+ * Adjust a unit range so it starts at the beginning of a sentence and ends at the end of one.
+ * With unpunctuated transcripts a clear pause stands in for the full stop.
+ */
+export function wholeSentences(us: SpeechUnit[], from: number, to: number, used: Set<string> = new Set()): { from: number; to: number } | null {
+  const punct = isPunctuated(us.flatMap((u) => u.words));
+  const ends = (i: number) => {
+    const u = us[i]!;
+    if (punct) return SENTENCE_END.test(u.text.trim());
+    const next = us[i + 1];
+    return !next || next.start - u.end >= 0.6;
+  };
+  const free = (i: number) => i >= 0 && i < us.length && !used.has(us[i]!.id);
+  let a = from;
+  let b = to;
+  // Start: the unit before must end a sentence.
+  if (a > 0 && !ends(a - 1)) {
+    let k = a - 1;
+    while (k > 0 && !ends(k - 1) && a - k < 3 && free(k)) k--;
+    if (free(k) && (k === 0 || ends(k - 1))) a = k;
+    else {
+      let f = a;
+      while (f <= b && !ends(f)) f++;
+      if (f >= b) return null;
+      a = f + 1;
+    }
+  }
+  // End: extend forward up to three units, otherwise trim back.
+  if (!ends(b)) {
+    let k = b;
+    while (k + 1 < us.length && k - b < 3 && free(k + 1) && !ends(k)) k++;
+    if (ends(k)) b = k;
+    else {
+      let t = b - 1;
+      while (t >= a && !ends(t)) t--;
+      if (t < a) return null;
+      b = t;
+    }
+  }
+  return { from: a, to: b };
+}
+
+/** Lay out supporting footage inside one excerpt: windows of up to 4.5 s with speaker gaps between. */
+function layoutWindows(len: number, startAt: number, n: number): Array<{ offset: number; len: number }> {
+  const tail = 0.8;
+  const gap = 2.0;
+  const out: Array<{ offset: number; len: number }> = [];
+  let at = startAt;
+  for (let i = 0; i < n; i++) {
+    const w = Math.min(4.5, len - tail - at);
+    if (w < 1.5) break;
+    out.push({ offset: r3(at), len: r3(w) });
+    at += w + gap;
+  }
+  return out;
+}
+
+export function coverWithBroll(
+  excerpts: EditorialPlan["excerpts"],
+  firstForSpeaker: Set<string>,
+  wanted: Array<{ excerptId: string; s: SupportingInput; startSec?: number; purpose: string }>,
+  pool: SupportingInput[],
+): NonNullable<EditorialPlan["broll"]> {
+  if (!pool.length && !wanted.length) return [];
+  const len = (e: (typeof excerpts)[number]) => e.sourceOut - e.sourceIn;
+  // A new speaker is seen (and named) before anything covers them; later excerpts open on footage
+  // so the join between two parts of an interview is never a jump cut.
+  const startAt = (e: (typeof excerpts)[number]) => (firstForSpeaker.has(e.id) ? Math.max(Math.min(3.4, len(e) - 2.0), len(e) * 0.35) : 0);
+  const slots = new Map<string, Array<{ s: SupportingInput; startSec?: number; purpose: string }>>(excerpts.map((e) => [e.id, []]));
+  for (const w of wanted) slots.get(w.excerptId)!.push({ s: w.s, ...(w.startSec !== undefined ? { startSec: w.startSec } : {}), purpose: w.purpose });
+  const uses = new Map<string, number>();
+  const nextFiller = () => {
+    const s = [...pool].sort((x, y) => (uses.get(x.asset.id) ?? 0) - (uses.get(y.asset.id) ?? 0))[0];
+    return s ? { s, purpose: s.description } : undefined;
+  };
+  excerpts.forEach((e, k) => {
+    if (k > 0 && !firstForSpeaker.has(e.id) && !slots.get(e.id)!.length) {
+      const f = nextFiller();
+      if (f) {
+        slots.get(e.id)!.push(f);
+        uses.set(f.s.asset.id, (uses.get(f.s.asset.id) ?? 0) + 1);
+      }
+    }
+  });
+  const covered = () => excerpts.reduce((sum, e) => sum + layoutWindows(len(e), startAt(e), slots.get(e.id)!.length).reduce((s, w) => s + w.len, 0), 0);
+  const total = excerpts.reduce((s, e) => s + len(e), 0);
+  for (let guard = 0; guard < 40 && pool.length && covered() < total / 3; guard++) {
+    // Add to the excerpt with the most uncovered speaker time that still has room.
+    const room = excerpts
+      .map((e) => ({ e, fits: layoutWindows(len(e), startAt(e), slots.get(e.id)!.length + 1).length > slots.get(e.id)!.length }))
+      .filter((r) => r.fits)
+      .sort((x, y) => len(y.e) - slots.get(y.e.id)!.length * 6.5 - (len(x.e) - slots.get(x.e.id)!.length * 6.5));
+    const target = room[0]?.e;
+    const f = nextFiller();
+    if (!target || !f) break;
+    slots.get(target.id)!.push(f);
+    uses.set(f.s.asset.id, (uses.get(f.s.asset.id) ?? 0) + 1);
+  }
+  const placed: NonNullable<EditorialPlan["broll"]> = [];
+  const taken = new Map<string, number>();
+  for (const e of excerpts) {
+    const ws = layoutWindows(len(e), startAt(e), slots.get(e.id)!.length);
+    ws.forEach((w, i) => {
+      const slot = slots.get(e.id)![i]!;
+      const dur = slot.s.asset.durationSec;
+      const n = taken.get(slot.s.asset.id) ?? 0;
+      taken.set(slot.s.asset.id, n + 1);
+      const L = Math.min(w.len, dur);
+      // Reuse of a clip moves on through it rather than repeating the same frames.
+      const start = slot.startSec !== undefined && n === 0 ? slot.startSec : (n * 4.5) % Math.max(0.001, dur - L);
+      const sIn = r3(Math.min(Math.max(0, start), Math.max(0, dur - L)));
+      placed.push({ id: `b${placed.length + 1}`, assetId: slot.s.asset.id, sourceIn: sIn, sourceOut: r3(sIn + L), supportsExcerptId: e.id, offsetSec: w.offset, purpose: clip(slot.purpose, 300), framing: slot.s.asset.height > slot.s.asset.width ? "fit" : "fill" });
+    });
+  }
+  return placed;
+}
+
+const EDITOR_WORDS = /\b(hold|holding|until|editor|editors|placeholder|todo|tbc|tbd|verify|verified|check|checking|interview|transcript|footage|stand-?in|re-?shoot|approval|approve|draft|note|replace|missing|correct|wrong|clip|excerpt|planner|brief)\b/i;
+const CTA_WORDS = new Set("thinking considering ask association member members help support plan planning learn find more contact talk visit join discover read watch share story stories together next step steps today talk reach out speak with start started find your our how what why about could here".split(" "));
+
+function onScreenVocabulary(input: PlanningInput): Set<string> {
+  const text = [input.story.title, input.story.whatIsHappening, input.story.audience, input.story.desiredOutcome, input.story.knownFacts ?? "", ...input.interviews.map((i) => i.transcript.words.map((w) => w.text).join(" "))].join(" ");
+  return new Set((text.toLowerCase().match(/[\p{L}][\p{L}'-]*/gu) ?? []).map((w) => w.replace(/'s$/, "")));
+}
+
+/** On-screen text may only use words from the brief, the interview or plain call-to-action words. */
+export function safeOnScreen(text: string, allowed: Set<string>): boolean {
+  if (!text.trim() || EDITOR_WORDS.test(text)) return false;
+  const words = (text.toLowerCase().match(/[\p{L}][\p{L}'-]*/gu) ?? []).map((w) => w.replace(/'s$/, ""));
+  // One unfamiliar word is fine ("finance"); a sentence of them is the planner talking to itself.
+  const unknown = words.filter((w) => !(w.length < 4 || STOP.has(w) || CTA_WORDS.has(w) || allowed.has(w) || allowed.has(w.replace(/s$/, "")) || allowed.has(`${w}s`)));
+  return unknown.length <= 1;
 }
 
 export class PlanningError extends Error {
@@ -292,8 +450,8 @@ export const PLANNER_SYSTEM = `You are an experienced documentary producer and e
 
 Your job is selection and order only:
 - Choose excerpts as ranges of the numbered speech units provided. Never paraphrase, merge or rewrite what people said; the system will use their exact words.
-- Lead with the clearest statement of the situation. Prefer concrete, first-hand statements over general ones. Keep each excerpt a complete thought.
-- Place supporting footage only over words it genuinely illustrates. If no footage fits, use none. Do not use the same clip twice.
+- Lead with the clearest statement of the situation. Prefer concrete, first-hand statements over general ones. Keep each excerpt a complete thought that starts and ends on a whole sentence.
+- Place supporting footage over words it illustrates. Footage will also cover every join between excerpts and at least a third of the film, so suggest the best match for each excerpt.
 - Do not invent facts. The end card must be a modest call to action consistent with the stated desired outcome and must not introduce new claims, figures or names.
 - Anything a speaker states as a figure, a result, or a criticism of a named organisation goes in editorNotes as needing verification.
 - If the material cannot support an honest film (e.g. the speaker never addresses the central question), say so clearly in editorNotes and choose the most honest short selection available.`;

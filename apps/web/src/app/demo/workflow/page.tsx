@@ -20,15 +20,15 @@ export default async function Workflow() {
     <div className="space-y-10">
       <header>
         <p className="text-xs font-medium uppercase tracking-wide text-ochre-ink">Simulated · nothing is uploaded or processed</p>
-        <h1 className="mt-1 font-serif text-3xl">Experience the workflow</h1>
+        <h1 className="mt-1 text-3xl font-bold tracking-tight">Experience the workflow</h1>
         <p className="mt-2 max-w-2xl text-ink-soft">Six steps from idea to package. Try step 2 yourself on your phone. Each of the other steps links to that part of the completed example, made by the same pipeline.</p>
       </header>
 
-      <section aria-labelledby="phone" className="grid items-start gap-6 rounded-lg border border-line bg-card p-5 md:grid-cols-[1fr_260px]">
+      <section aria-labelledby="phone" className="grid items-start gap-6 border-t border-line py-5 md:grid-cols-[1fr_260px]">
         <div>
-          <h2 id="phone" className="font-serif text-2xl">Try the contributor&apos;s phone assignment</h2>
+          <h2 id="phone" className="text-2xl font-bold tracking-tight">Try the contributor&apos;s phone assignment</h2>
           <p className="mt-2 text-ink-soft">This is the real screen a member gets, with uploads switched off. Pick any video or photo from your phone: you&apos;ll see progress, the automatic check and the &ldquo;finished&rdquo; step. Your files stay on your device.</p>
-          <Link href="/demo/workflow/contributor" className="mt-4 inline-block rounded-lg bg-ink px-5 py-3 font-medium text-white">Open the assignment</Link>
+          <Link href="/demo/workflow/contributor" className="mt-4 inline-block rounded-full bg-night-900 px-5 py-3 font-medium text-white">Open the assignment</Link>
           <p className="mt-3 text-sm text-ink-soft">On a computer? Open this page on a phone, or narrow the window.</p>
         </div>
         {d && (
@@ -38,10 +38,10 @@ export default async function Workflow() {
       </section>
 
       <section aria-labelledby="steps">
-        <h2 id="steps" className="font-serif text-2xl">The six steps</h2>
+        <h2 id="steps" className="text-2xl font-bold tracking-tight">The six steps</h2>
         <ol className="mt-4 space-y-4">
           {STEPS.map((s) => (
-            <li key={s.n} className="flex gap-4 rounded-lg border border-line bg-card p-4">
+            <li key={s.n} className="flex gap-4 border-t border-line py-4">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-sm font-medium text-white" aria-hidden>{s.n}</span>
               <div>
                 <p className="font-medium">{s.who}</p>
@@ -59,7 +59,7 @@ export default async function Workflow() {
 
       {d && (
         <section aria-labelledby="editorial">
-          <h2 id="editorial" className="font-serif text-2xl">The editorial process, as the team sees it</h2>
+          <h2 id="editorial" className="text-2xl font-bold tracking-tight">The editorial process, as the team sees it</h2>
           <p className="mt-2 text-sm text-ink-soft">Screens from the signed-in editor app, captured from the run that made the completed example. Editors sign in; this demo cannot reach that app.</p>
           <div className="mt-4 space-y-6">
             {[

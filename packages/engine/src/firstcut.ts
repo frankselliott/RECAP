@@ -7,6 +7,7 @@ import { PlanningError, type Planner, type PlanResult, type StoryContext, type S
 import { normalise } from "./normalize.js";
 import { renderEdl, type RenderResult } from "./render.js";
 import type { Asset, BrandProfile } from "./schema.js";
+import { detectOpeningGraphic } from "./slate.js";
 import { transcribeCached, type Transcriber, type Transcript } from "./transcribe.js";
 import type { FitChecker, FitResult } from "./fit.js";
 import { validateEdl } from "./validate.js";
@@ -61,6 +62,8 @@ export interface FirstCutReport {
   edlPath?: string;
   /** Figures that contradict the brief or are unsupported by it. Must be resolved before approval. */
   verification: VerificationItem[];
+  /** Interview openings that were skipped because they looked like a title card, slate or black. */
+  openingSkipped: Array<{ id: string; untilSec: number; reason: "black" | "title-card" }>;
   /** Whether the interview matches the brief, and whether an editor chose to cut it anyway. */
   fit?: FitResult & { overridden?: boolean };
   error?: string;
@@ -75,7 +78,7 @@ export async function runFirstCut(o: FirstCutOptions): Promise<FirstCutReport> {
   const root = resolve(o.mediaRoot);
   const outRoot = join(o.workDir, o.story.storyId);
   await mkdir(outRoot, { recursive: true });
-  const report: FirstCutReport = { status: "needs-material", storyId: o.story.storyId, needs: [], checks: [], transcripts: [], renders: [], verification: [] };
+  const report: FirstCutReport = { status: "needs-material", storyId: o.story.storyId, needs: [], checks: [], transcripts: [], renders: [], verification: [], openingSkipped: [] };
   const finish = async () => {
     await writeFile(join(outRoot, "first-cut-report.json"), JSON.stringify(report, null, 2));
     return report;
@@ -114,7 +117,13 @@ export async function runFirstCut(o: FirstCutOptions): Promise<FirstCutReport> {
       const tr: Transcript = await transcribeCached(o.transcriber, resolve(root, asset.path), join(root, ".cache", "transcripts"), { language: up.language ?? o.story.language });
       const speechSec = tr.words.reduce((s, w) => s + (w.end - w.start), 0);
       report.transcripts.push({ id: up.id, provider: tr.provider, model: tr.model, language: tr.language, words: tr.words.length, speechSec: Math.round(speechSec * 10) / 10 });
-      interviews.push({ asset, speaker: up.speaker ?? { name: "Speaker" }, transcript: tr });
+      // Never open on someone else's title card or a slate: words spoken over it are not used.
+      const opening = await detectOpeningGraphic(resolve(root, asset.path)).catch(() => null);
+      const kept = opening ? { ...tr, words: tr.words.filter((w) => w.start >= opening.endSec) } : tr;
+      if (opening && kept.words.length < tr.words.length) {
+        report.openingSkipped.push({ id: up.id, untilSec: opening.endSec, reason: opening.reason });
+      }
+      interviews.push({ asset, speaker: up.speaker ?? { name: "Speaker" }, transcript: kept });
     }
 
     // 4. Sufficiency: an honest cut needs at least one usable interview with enough speech.

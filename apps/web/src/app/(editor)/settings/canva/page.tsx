@@ -7,7 +7,7 @@ import { adminClient } from "@/lib/supabase/admin";
 import { requireUser } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
-const box = "rounded-lg border border-line bg-card p-5";
+const box = "border-t-2 border-ink pt-4";
 
 async function disconnect() {
   "use server";
@@ -36,7 +36,7 @@ export default async function CanvaSettings({ searchParams }: { searchParams: Pr
   return (
     <main className="space-y-6">
       <div>
-        <h1 className="font-serif text-3xl">Canva</h1>
+        <h1 className="text-3xl font-bold tracking-tight">Canva</h1>
         <p className="text-sm text-ink-soft">Story Studio uses Canva behind the scenes for social cards. Contributors never see it. If Canva is unavailable, films and thumbnails are still made by Story Studio itself.</p>
         {q.error && <p role="alert" data-testid="page-error" className="mt-3 rounded bg-alert-soft p-3 text-sm text-alert">{q.error}</p>}
         {q.connected && <p className="mt-3 rounded bg-ok-soft p-3 text-sm">Canva connected.</p>}
@@ -49,10 +49,10 @@ export default async function CanvaSettings({ searchParams }: { searchParams: Pr
         </p>
         {status.state !== "not-configured" && (
           <div className="mt-3 flex gap-2">
-            <a href="/api/canva/connect" className="rounded bg-ink px-3 py-1.5 text-sm text-white">{status.state === "connected" ? "Reconnect" : "Connect Canva"}</a>
+            <a href="/api/canva/connect" className="rounded-full bg-night-900 px-3 py-1.5 text-sm text-white">{status.state === "connected" ? "Reconnect" : "Connect Canva"}</a>
             {status.state !== "not-connected" && (
               <form action={disconnect}>
-                <button className="rounded border border-ink px-3 py-1.5 text-sm">Disconnect</button>
+                <button className="rounded-full border border-ink px-3 py-1.5 text-sm">Disconnect</button>
               </form>
             )}
           </div>

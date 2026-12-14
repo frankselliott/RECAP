@@ -5,7 +5,9 @@ import { useEffect, useRef } from "react";
  * Film player plus a timecoded note form. "Use current time" copies the playhead
  * into the note so feedback points at an exact moment.
  */
-export function ReviewPlayer({ films, poster, action, hidden }: { films: Array<{ label: string; url: string }>; poster?: string; action: (f: FormData) => void | Promise<void>; hidden: Record<string, string> }) {
+export interface Marker { at: number; kind: "cut" | "note"; label: string }
+
+export function ReviewPlayer({ films, poster, action, hidden, durationSec = 0, markers = [] }: { films: Array<{ label: string; url: string }>; poster?: string; action: (f: FormData) => void | Promise<void>; hidden: Record<string, string>; durationSec?: number; markers?: Marker[] }) {
   const video = useRef<HTMLVideoElement>(null);
   const at = useRef<HTMLInputElement>(null);
   const seek = (s: number) => {
@@ -20,21 +22,37 @@ export function ReviewPlayer({ films, poster, action, hidden }: { films: Array<{
   return (
     <div>
       {films[0] && (
-        <video ref={video} src={films[0].url} poster={poster} controls playsInline preload="metadata" className="aspect-video w-full rounded bg-black" data-testid="review-video" />
+        <video ref={video} src={films[0].url} poster={poster} controls playsInline preload="metadata" className="aspect-video w-full bg-black" data-testid="review-video" />
+      )}
+      {durationSec > 0 && markers.length > 0 && (
+        // Where the excerpts join (indigo) and where notes were left (orange); each jumps the film there.
+        <div className="relative h-6 bg-night-900" data-testid="film-markers" aria-label="Moments in the film">
+          {markers.map((m, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => seek(m.at)}
+              title={`${m.kind === "note" ? "Note" : "Excerpt"} at ${Math.floor(m.at / 60)}:${String(Math.floor(m.at % 60)).padStart(2, "0")}: ${m.label}`}
+              aria-label={`${m.kind === "note" ? "Note" : m.label} at ${Math.floor(m.at / 60)}:${String(Math.floor(m.at % 60)).padStart(2, "0")}`}
+              className={`absolute top-1 h-4 w-1.5 -translate-x-1/2 ${m.kind === "note" ? "bg-ochre" : "bg-night-300"}`}
+              style={{ left: `${Math.min(100, (m.at / durationSec) * 100)}%` }}
+            />
+          ))}
+        </div>
       )}
       {films.length > 1 && (
-        <p className="mt-2 text-sm">
-          Other versions: {films.slice(1).map((f) => <a key={f.label} href={f.url} className="mr-3 underline" target="_blank" rel="noreferrer">{f.label}</a>)}
+        <p className="mt-2 px-3 text-sm text-white">
+          Other versions: {films.slice(1).map((f) => <a key={f.label} href={f.url} className="mr-3 font-mono underline" target="_blank" rel="noreferrer">{f.label}</a>)}
         </p>
       )}
-      <form action={action} className="mt-4 grid gap-2 sm:grid-cols-[110px_1fr_auto]">
+      <form action={action} className="grid gap-2 bg-card p-3 sm:grid-cols-[150px_1fr_auto]">
         {Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
         <div className="flex gap-1">
-          <input ref={at} name="at" placeholder="0:00" aria-label="Time in the film" className="w-16 rounded border border-line px-2 py-1 text-sm" />
-          <button type="button" onClick={() => at.current && video.current && (at.current.value = `${Math.floor(video.current.currentTime / 60)}:${String(Math.floor(video.current.currentTime % 60)).padStart(2, "0")}`)} className="rounded border border-line px-1 text-xs" title="Use current time">⏱</button>
+          <input ref={at} name="at" placeholder="0:00" aria-label="Time in the film" className="w-20 rounded border border-line px-2 py-1 font-mono text-sm" />
+          <button type="button" onClick={() => at.current && video.current && (at.current.value = `${Math.floor(video.current.currentTime / 60)}:${String(Math.floor(video.current.currentTime % 60)).padStart(2, "0")}`)} className="min-h-11 min-w-11 rounded border border-line px-2 text-sm" title="Use current time" aria-label="Use the current time">⏱</button>
         </div>
         <input name="body" required maxLength={2000} placeholder="Note on this moment, e.g. 'trim the pause here'" className="rounded border border-line px-2 py-1 text-sm" />
-        <button className="rounded bg-ink px-3 py-1 text-sm text-white">Add note</button>
+        <button className="rounded-full bg-night-900 px-3 py-1 text-sm text-white">Add note</button>
       </form>
     </div>
   );

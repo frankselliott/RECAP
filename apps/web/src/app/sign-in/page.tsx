@@ -16,7 +16,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
     <main className="mx-auto grid max-w-4xl gap-12 px-6 py-16 md:grid-cols-[1fr_360px] md:py-24">
       <section>
         <div className="flex items-center gap-3 bg-night-900 px-3 py-2 text-white"><span className="font-bold">Story Studio</span><ConceptTag /></div>
-        <h1 className="mt-1 font-serif text-3xl leading-tight md:text-4xl">Turn a member&apos;s story into a film the association can post</h1>
+        <h1 className="mt-1 text-3xl font-bold tracking-tight leading-tight md:text-4xl">Turn a member&apos;s story into a film the association can post</h1>
         <ol className="mt-6 space-y-3 text-ink-soft">
           <li><span className="font-medium text-ink">1. Brief.</span> Pick an organisation and its products. Story Studio already knows the public facts, so you confirm a few answers and get the brief and shot list.</li>
           <li><span className="font-medium text-ink">2. Filming.</span> Send one link. People on site film on their phone, guided shot by shot, or a crew delivers.</li>
@@ -26,7 +26,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
         <p className="mt-6 text-sm"><a href="/demo" className="underline">See a finished example, no account needed</a></p>
       </section>
       <section>
-      <h2 className="font-serif text-2xl">Sign in</h2>
+      <h2 className="text-2xl font-bold tracking-tight">Sign in</h2>
       <form action={signIn} className="mt-6 space-y-4">
         <label className="block text-sm">
           Email

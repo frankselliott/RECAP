@@ -229,7 +229,7 @@ export function ContributorAssignment(p: {
     <Root className="mx-auto max-w-xl pb-44">
       <header className="px-5 pt-5 pb-4 [@media(max-height:700px)]:pt-3 [@media(max-height:700px)]:pb-3" style={{ borderTop: `6px solid ${p.brandColour}` }}>
         <p className="text-sm font-medium text-ink-soft">{p.associationName}</p>
-        <h1 className="mt-1 font-serif text-[1.7rem] leading-tight [@media(max-height:700px)]:text-xl">{p.title}</h1>
+        <h1 className="mt-1 font-bold tracking-tight text-[1.7rem] leading-tight [@media(max-height:700px)]:text-xl">{p.title}</h1>
         {p.illustrative && !p.simulate && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs font-medium">Illustrative demonstration assignment</p>}
         {p.simulate && <p className="mt-2 rounded border border-ochre bg-ochre-soft p-2 text-xs [@media(max-height:700px)]:p-1.5">Simulated demo: pick any video or photo to see what a contributor sees. Nothing is uploaded, stored or processed; files stay on this device.</p>}
         <p className="mt-2 text-sm font-medium" data-testid="time-estimate">{essential.length} essential shot{essential.length === 1 ? "" : "s"} · about {Math.max(10, essential.length * 5 + 5)} minutes</p>
@@ -254,15 +254,29 @@ export function ContributorAssignment(p: {
 
       <TestRecording />
 
-      <ol className="space-y-4 px-3">
-        {p.cards.map((c, i) => (
+      {/* The shots we can't make the film without come first and large; the rest wait under "if you have time". */}
+      <h2 className="mx-3 text-base font-bold leading-6 tracking-tight" data-testid="must-have">{essential.length} shot{essential.length === 1 ? "" : "s"} we need</h2>
+      <ol className="mt-2 space-y-4 px-3">
+        {p.cards.filter((c) => c.status === "essential").map((c, i) => (
           <li key={c.id}>
             <ShotCard card={c} index={i + 1} media={mediaFor(c.id)} uploads={Object.entries(uploads).filter(([, u]) => u.requirementIds.includes(c.id))} onAdd={(f) => addFiles(f, [c.id])} onRetry={retry} onRemove={removeTake} />
           </li>
         ))}
       </ol>
+      {p.cards.some((c) => c.status !== "essential") && (
+        <details className="mx-3 mt-6 border-t border-line pt-3" data-testid="if-time" open={covered === essential.length && essential.length > 0}>
+          <summary className="cursor-pointer py-2 text-base font-semibold">If you have time: {p.cards.filter((c) => c.status !== "essential").length} more</summary>
+          <ol className="mt-3 space-y-4">
+            {p.cards.filter((c) => c.status !== "essential").map((c, i) => (
+              <li key={c.id}>
+                <ShotCard card={c} index={essential.length + i + 1} media={mediaFor(c.id)} uploads={Object.entries(uploads).filter(([, u]) => u.requirementIds.includes(c.id))} onAdd={(f) => addFiles(f, [c.id])} onRetry={retry} onRemove={removeTake} />
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
 
-      <section className="mx-3 mt-6 rounded-lg border border-line bg-card p-4">
+      <section className="mx-3 mt-6 border-t border-line py-4">
         <h2 className="font-medium">Delivering lots of files?</h2>
         <p className="mt-1 text-sm text-ink-soft">Film crews and editors can add everything at once. The team will sort clips to shots; you don&apos;t need to label each one.</p>
         <FilePicker label="Add several files" multiple onPick={(f) => addFiles(f, [])} />
@@ -274,7 +288,7 @@ export function ContributorAssignment(p: {
           ))}
       </section>
 
-      <section className="mx-3 mt-6 rounded-lg border border-line bg-card p-4">
+      <section className="mx-3 mt-6 border-t border-line py-4">
         <h2 className="font-medium">Before you finish</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-soft">
           {p.safety.map((s) => (
@@ -287,8 +301,8 @@ export function ContributorAssignment(p: {
             <p className="mt-1">Still needed: {submit.missing?.join("; ")}</p>
           </div>
         )}
-        {submit.state === "started" && <p className="mt-3 rounded bg-ok-soft p-3 text-sm">{p.simulate ? "In the real app the first cut would start now and the editorial team would be told. This demo uploaded and processed nothing: your files never left this device." : "Thank you. The first cut is being made; the editorial team will be in touch. You can come back to add another take."}</p>}
-        {submit.state === "already" && <p className="mt-3 rounded bg-ok-soft p-3 text-sm">This footage is already being made into a first cut. Add a new take first if you want to change something.</p>}
+        {submit.state === "started" && <p className="mt-3 rounded bg-ok-soft p-3 text-sm">{p.simulate ? "In the real app the editorial team would be told now and would check the footage. This demo uploaded and processed nothing: your files never left this device." : "Thank you, we\u2019ve got it. The team will check it and be in touch. You can come back to add another take."}</p>}
+        {submit.state === "already" && <p className="mt-3 rounded bg-ok-soft p-3 text-sm">We already have this footage and the team is checking it. Add a new take first if you want to change something.</p>}
       </section>
 
       <div className="fixed inset-x-0 bottom-0 border-t border-line bg-paper/95 p-3 backdrop-blur [@media(max-height:700px)]:p-2">
@@ -299,7 +313,7 @@ export function ContributorAssignment(p: {
               <span>Everyone filmed, and the organisation featured, agreed to take part, and {p.associationName} may use this footage to make the story.</span>
             </label>
           )}
-          <button disabled={!consent || uploading || submit.state === "sending"} onClick={finish} aria-describedby="finish-why" className="w-full rounded-lg bg-ink py-3.5 text-base font-medium text-white disabled:opacity-40 [@media(max-height:700px)]:py-2.5">
+          <button disabled={!consent || uploading || submit.state === "sending"} onClick={finish} aria-describedby="finish-why" className="w-full rounded-full bg-night-900 py-3.5 text-base font-medium text-white disabled:opacity-40 [@media(max-height:700px)]:py-2.5">
             {uploading ? "Uploading… keep this page open" : submit.state === "sending" ? "Sending…" : "I've finished"}
           </button>
           {!consent && !uploading && submit.state !== "started" && (
@@ -528,7 +542,7 @@ function TestRecording() {
       <details>
         <summary className="cursor-pointer font-medium">Try a 10-second test first</summary>
         <p className="mt-1 text-sm text-ink-soft">Record yourself saying your name. We check it on this phone only; nothing is uploaded.</p>
-        <label className="mt-3 inline-block cursor-pointer rounded border border-ink px-3 py-2 text-sm">
+        <label className="mt-3 inline-block cursor-pointer rounded-full border border-ink px-3 py-2 text-sm">
           {busy ? "Checking…" : "Record a test"}
           <input type="file" accept="video/*" capture="environment" className="sr-only" onChange={(e) => void check(e.target.files?.[0])} />
         </label>

@@ -130,7 +130,10 @@ export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { 
       illustrative: !!story.illustrative,
     });
   }
-  const req = story.request as { whatIsHappening: string; audience: string; desiredOutcome: string; knownFacts?: string; sensitivities?: string; language?: string; products?: Array<{ name: string }> };
+  const req = story.request as { whatIsHappening: string; audience: string; desiredOutcome: string; knownFacts?: string; sensitivities?: string; language?: string; interviewLanguage?: string; products?: Array<{ name: string }> };
+  // Transcribe in the language people speak on camera, not the language the brief is written in.
+  const spoken = req.interviewLanguage ?? req.language;
+  for (const u of uploads) if (u.role === "interview" && spoken) u.language = spoken;
   const report = await runFirstCut({
     story: { storyId: `s-${story.id.slice(0, 8)}`, associationId: story.association_id, title: story.title, format: story.format as FormatId, whatIsHappening: req.whatIsHappening, audience: req.audience, desiredOutcome: req.desiredOutcome, ...(req.knownFacts ? { knownFacts: req.knownFacts } : {}), ...(req.sensitivities ? { sensitivities: req.sensitivities } : {}), ...(req.language ? { language: req.language } : {}), ...(cta ? { callToAction: cta } : {}) },
     brand,
@@ -184,7 +187,9 @@ export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { 
   if (report.status === "rendered") await sb.from("jobs").insert({ kind: "canva", story_id: story.id, dedupe_key: `canva:${render.id}`, payload: { renderId: render.id } });
 
   const status = report.status === "rendered" ? "first-cut-ready" : report.status === "needs-material" ? "needs-material" : "failed";
-  const next = report.status === "rendered" ? "Review the first cut" : report.needs.join(" ") || report.error || "Check the first-cut report";
+  // One story state drives every message: a fit hold says so, rather than "the first cut can start".
+  const held = report.status === "needs-material" && report.fit?.fits === "no" && !report.fit.overridden;
+  const next = report.status === "rendered" ? "Review the first cut" : held ? "Check the interview: it doesn't seem to match the story" : report.needs.join(" ") || report.error || "Check the first-cut report";
   await sb.from("stories").update({ status, next_action: next.slice(0, 300), updated_at: new Date().toISOString() }).eq("id", story.id);
   return { status: report.status, files };
 }

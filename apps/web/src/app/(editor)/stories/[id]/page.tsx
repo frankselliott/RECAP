@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { SHOT_LIBRARY, type Brief, type ShotTypeId } from "@studio/core";
+import { ORGANISATIONS, SHOT_LIBRARY, type Brief, type ShotTypeId } from "@studio/core";
 import { env } from "@/lib/env";
 import { assessReadiness, enqueueFirstCut } from "@studio/core";
 import { actorFor } from "@/lib/review";
@@ -12,6 +12,7 @@ import { BriefSchema, StoryRequestSchema } from "@studio/core";
 import { BriefEditor } from "@/components/brief-editor";
 import { SendPanel } from "@/components/send-panel";
 import { StageHeader, nextStep, stageIndex } from "@/components/story-stage";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { SubmitButton } from "@/components/submit-button";
 import { briefGenerator } from "@/lib/briefgen";
 
@@ -200,8 +201,8 @@ const MESSAGES: Record<string, string> = {
   retry: "There was nothing to retry.",
 };
 
-const box = "rounded-lg border border-line bg-card p-5";
-const fold = "rounded-lg border border-line bg-card";
+const box = "border-t-2 border-ink pt-4";
+const fold = "border-t border-line";
 
 export default async function StoryPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ newLink?: string; label?: string; error?: string; saved?: string }> }) {
   const { id } = await params;
@@ -224,8 +225,20 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
   const stage = stageIndex(story.status);
   const shotTitle = (t: string) => SHOT_LIBRARY[t as ShotTypeId]?.title ?? t;
   const missing = readiness?.missingEssential.map((r) => shotTitle(r.shotType)) ?? [];
-  const step = nextStep({ id, status: story.status, nextAction: story.next_action, hasCut: latestRendered, missing });
+  const step = nextStep({ id, status: story.status, nextAction: story.next_action, hasCut: latestRendered, missing, held: !!fitHold });
   const editorDraft = !approved;
+  const req = story.request as { organisation?: string; country?: string } | null;
+  const country = req?.country ?? ORGANISATIONS.find((o) => o.key === req?.organisation || assocName.startsWith(o.name))?.country;
+  // Held attempts made no film, so they don't count as versions: the first film is "First cut".
+  const renderedCount = (renders ?? []).filter((r) => (r.report as { status?: string }).status === "rendered").length;
+  const lastReport = renders?.[0]?.report as { status?: string; renders?: Array<{ durationSec: number }>; transcripts?: unknown[] } | undefined;
+  const mmss = (s: number) => `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, "0")} s`;
+  const stats = [
+    `Brief v${briefRow!.version}${approved ? " approved" : " draft"}`,
+    `${brief.shots.filter((s) => s.status === "essential").length} essential shots`,
+    `${(media ?? []).length} file${(media ?? []).length === 1 ? "" : "s"} in`,
+    ...(lastReport?.status === "rendered" && lastReport.renders?.[0] ? [`${renderedCount > 1 ? `Version ${renderedCount}` : "First cut"} ${mmss(lastReport.renders[0].durationSec)}`] : []),
+  ];
 
   // The send step: only right after a link is made, because the link itself is never stored.
   let send: { url: string; message: string; qrSvg: string; printHref: string } | null = null;
@@ -240,29 +253,38 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
     send = { url, message, qrSvg: await QRCode.toString(url, { type: "svg", margin: 1, errorCorrectionLevel: "M" }), printHref: `/stories/${id}/print?link=${encodeURIComponent(newLink)}` };
   }
 
+  // The brief reads like a running order: what we need first, then the questions and the rest.
+  const mustShots = brief.shots.filter((s) => s.status === "essential");
+  const otherShots = brief.shots.filter((s) => s.status !== "essential");
+  const shotRow = (s: (typeof brief.shots)[number], n: number) => (
+    <li key={s.id} className="grid grid-cols-[2rem_72px_minmax(0,1fr)] items-start gap-3 border-t border-line py-3 text-sm">
+      <span className="font-mono font-semibold text-ink-soft">{String(n).padStart(2, "0")}</span>
+      <div className="shot-diagram" dangerouslySetInnerHTML={{ __html: SHOT_LIBRARY[s.shotType as ShotTypeId].diagram }} />
+      <div>
+        <p className="font-semibold">{shotTitle(s.shotType)}</p>
+        <p>{s.whatToFilm}</p>
+      </div>
+    </li>
+  );
   const briefReadOnly = (
-    <>
-      <p>{brief.summary}</p>
-      <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-        <div><dt className="text-ink-soft">Central question</dt><dd>{brief.centralQuestion}</dd></div>
-        <div><dt className="text-ink-soft">Why the audience cares</dt><dd>{brief.whyAudienceCares}</dd></div>
-        <div className="sm:col-span-2"><dt className="text-ink-soft">Angle</dt><dd>{brief.angle}</dd></div>
+    <div data-testid="brief-rows">
+      <p className="text-lg">{brief.summary}</p>
+      <dl className="mt-4 divide-y divide-line border-y border-line text-sm">
+        <div className="grid gap-1 py-2 sm:grid-cols-[12rem_1fr]"><dt className="font-mono text-xs uppercase tracking-[0.08em] text-ink-soft">Central question</dt><dd>{brief.centralQuestion}</dd></div>
+        <div className="grid gap-1 py-2 sm:grid-cols-[12rem_1fr]"><dt className="font-mono text-xs uppercase tracking-[0.08em] text-ink-soft">Why it matters</dt><dd>{brief.whyAudienceCares}</dd></div>
+        <div className="grid gap-1 py-2 sm:grid-cols-[12rem_1fr]"><dt className="font-mono text-xs uppercase tracking-[0.08em] text-ink-soft">Angle</dt><dd>{brief.angle}</dd></div>
       </dl>
-      <h3 className="mt-5 font-medium">Interview questions</h3>
-      <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">{brief.interviewQuestions.map((q) => <li key={q.id}>{q.question}</li>)}</ol>
-      <h3 className="mt-5 font-medium">What to film</h3>
-      <ul className="mt-2 grid gap-3 sm:grid-cols-2">
-        {brief.shots.map((s) => (
-          <li key={s.id} className="grid grid-cols-[72px_1fr] gap-3 text-sm">
-            <div className="shot-diagram" dangerouslySetInnerHTML={{ __html: SHOT_LIBRARY[s.shotType as ShotTypeId].diagram }} />
-            <div>
-              <p className="font-medium">{shotTitle(s.shotType)} <span className="font-normal text-ink-soft">· {s.status}</span></p>
-              <p>{s.whatToFilm}</p>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </>
+      <h3 className="mt-6 text-xs font-semibold uppercase tracking-[0.12em]" data-testid="shots-we-need">{mustShots.length} shot{mustShots.length === 1 ? "" : "s"} we need</h3>
+      <ol className="mt-2 border-b border-line">{mustShots.map((s, i) => shotRow(s, i + 1))}</ol>
+      <h3 className="mt-6 text-xs font-semibold uppercase tracking-[0.12em]">Interview questions</h3>
+      <ol className="mt-2 border-b border-line text-sm">{brief.interviewQuestions.map((q, i) => <li key={q.id} className="grid grid-cols-[2rem_1fr] gap-3 border-t border-line py-2"><span className="font-mono font-semibold text-ink-soft">{String(i + 1).padStart(2, "0")}</span><span>{q.question}</span></li>)}</ol>
+      {otherShots.length > 0 && (
+        <>
+          <h3 className="mt-6 text-xs font-semibold uppercase tracking-[0.12em]">If there&apos;s time</h3>
+          <ol className="mt-2 border-b border-line">{otherShots.map((s, i) => shotRow(s, mustShots.length + i + 1))}</ol>
+        </>
+      )}
+    </div>
   );
 
   const briefChecks = (
@@ -287,7 +309,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
                 <label className="text-xs text-ink-soft">Reason to waive or substitute
                   <input name="reason" required className="mt-0.5 block w-56 max-w-full rounded border border-line px-2 py-1 text-sm text-ink" />
                 </label>
-                <button className="rounded border border-ink px-2 py-1">Waive</button>
+                <button className="rounded-full border border-ink px-2 py-1">Waive</button>
               </form>
             )}
           </li>
@@ -310,7 +332,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
       {stage <= 1 && (
         <form action={startFirstCut} className="mt-4">
           <input type="hidden" name="storyId" value={id} />
-          <SubmitButton pending="Starting…" disabled={!readiness.technicallyComplete} aria-describedby="first-cut-why" className="rounded border border-ink px-3 py-1.5 text-sm disabled:opacity-40">Make first cut now</SubmitButton>
+          <SubmitButton pending="Starting…" disabled={!readiness.technicallyComplete} aria-describedby="first-cut-why" className="rounded-full border border-ink px-3 py-1.5 text-sm disabled:opacity-40">Make first cut now</SubmitButton>
           <p id="first-cut-why" className="mt-2 text-xs text-ink-soft" data-testid="first-cut-why">
             {readiness.technicallyComplete
               ? "Normally starts by itself when the person filming taps “I've finished”."
@@ -344,7 +366,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
 
   const sendSection = approved && (
     <section id="share" className={`${box} scroll-mt-4`}>
-      <h2 className="font-serif text-xl">Send to the person filming</h2>
+      <h2 className="text-xl font-bold tracking-tight">Send to the person filming</h2>
       {send ? (
         <SendPanel {...send} label={label ?? ""} />
       ) : (
@@ -353,7 +375,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
           <label className="min-w-0 flex-1 text-xs text-ink-soft">Who is filming?
             <input name="label" placeholder="e.g. Sam, site manager" className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" />
           </label>
-          <SubmitButton pending="Preparing…" className="rounded bg-ink px-3 py-1.5 text-sm text-white">Prepare a link to send</SubmitButton>
+          <SubmitButton pending="Preparing…" className="rounded-full bg-night-900 px-3 py-1.5 text-sm text-white">Prepare a link to send</SubmitButton>
         </form>
       )}
       {!!links?.length && linksList}
@@ -363,7 +385,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
 
   const results = (
     <section id="results" className={`${box} scroll-mt-4`} aria-labelledby="results-h">
-      <h2 id="results-h" className="font-serif text-xl">Results</h2>
+      <h2 id="results-h" className="text-xl font-bold tracking-tight">Results</h2>
       <form action={saveTracking} className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
         <input type="hidden" name="storyId" value={id} />
         {RESULT_FIELDS.map(([k, l, unit, help, type]) => (
@@ -387,7 +409,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
             ))}
           </div>
         </details>
-        <div className="sm:col-span-3"><SubmitButton pending="Saving…" className="rounded border border-ink px-3 py-1.5">Save results</SubmitButton></div>
+        <div className="sm:col-span-3"><SubmitButton pending="Saving…" className="rounded-full border border-ink px-3 py-1.5">Save results</SubmitButton></div>
       </form>
       <h3 className="mt-5 text-sm font-medium">What happened after publication</h3>
       <p className="text-xs text-ink-soft">Record what people reported. This does not claim the story caused it.</p>
@@ -402,20 +424,24 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
           <input name="note" required minLength={3} className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" /></label>
         <label className="text-xs text-ink-soft">Reported by (person or organisation)
           <input name="reported_by" className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" /></label>
-        <div><button className="rounded border border-ink px-3 py-1.5">Add outcome</button></div>
+        <div><button className="rounded-full border border-ink px-3 py-1.5">Add outcome</button></div>
       </form>
     </section>
   );
 
   return (
     <main className="mx-auto max-w-4xl space-y-6">
-      <div>
-        <p className="text-sm text-ink-soft">{assocName}{story.illustrative ? " · illustrative, not reviewed by the organisation" : ""}</p>
-        <h1 className="font-serif text-3xl">{story.title}</h1>
-      </div>
+      <header>
+        <p className="font-mono text-xs uppercase tracking-[0.12em] text-ink-soft" data-testid="kicker">
+          Story {id.slice(0, 4).toUpperCase()}{country ? ` · ${country}` : ""} · {assocName}{story.illustrative ? " · illustrative" : ""}
+        </p>
+        <h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">{story.title}</h1>
+        <p className="mt-2 font-mono text-xs text-ink-soft" data-testid="stats-line">{stats.join(" · ")}</p>
+      </header>
 
-      <StageHeader status={story.status} />
-      <section className="flex flex-wrap items-center gap-3 rounded-lg border border-ink bg-card p-4" aria-label="Next action" data-testid="next-action">
+      <StageHeader status={story.status} association={assocName} held={!!fitHold} />
+      {story.status === "first-cut-running" && <AutoRefresh />}
+      <section className="flex flex-wrap items-center gap-3 border-y-2 border-ink py-4" aria-label="Next action" data-testid="next-action">
         <div className="min-w-0 flex-1">
           <p className="text-xs uppercase tracking-wide text-ink-soft">Next action</p>
           <p className="font-medium">{step.label}</p>
@@ -447,7 +473,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
           <p className="mt-1 text-ink-soft">The footage is safe. If a service was briefly unavailable, try again; nothing needs to be uploaded again.</p>
           <form action={retryFirstCut} className="mt-3">
             <input type="hidden" name="storyId" value={story.id} />
-            <SubmitButton pending="Starting…" className="rounded bg-ink px-4 py-2 font-medium text-white">Try the first cut again</SubmitButton>
+            <SubmitButton pending="Starting…" className="rounded-full bg-night-900 px-4 py-2 font-medium text-white">Try the first cut again</SubmitButton>
           </form>
         </section>
       )}
@@ -456,12 +482,21 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
       {editorDraft ? (
         <section id="brief" className={`${box} scroll-mt-4`}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-serif text-xl">The brief</h2>
+            <h2 className="text-xl font-bold tracking-tight">The brief</h2>
             <span className="text-xs text-ink-soft">Draft, not shared yet</span>
           </div>
-          <p className="mt-1 text-sm text-ink-soft">Change anything below, then approve it. Only the approved brief goes to the person filming.</p>
-          {brief.followUpQuestions.length > 0 && <p className="mt-3 rounded bg-ochre-soft p-3 text-sm"><span className="font-medium">To answer first:</span> {brief.followUpQuestions.join(" ")}</p>}
+          <p className="mt-1 text-sm text-ink-soft">Read it through, change anything under “Edit the brief”, then approve it. Only the approved brief goes to the person filming.</p>
+          {brief.followUpQuestions.length > 0 && (
+            <section className="mt-3 border-l-4 border-ochre bg-ochre-soft p-3 text-sm" data-testid="follow-ups">
+              <p className="font-semibold">{brief.followUpQuestions.length} question{brief.followUpQuestions.length === 1 ? "" : "s"} to answer first</p>
+              <ol className="mt-1 list-decimal pl-5">{brief.followUpQuestions.map((q) => <li key={q}>{q}</li>)}</ol>
+            </section>
+          )}
+          <div className="mt-5">{briefReadOnly}</div>
+          <details className="mt-5 border-t border-line" data-testid="edit-brief">
+            <summary className="cursor-pointer py-3 font-semibold">Edit the brief</summary>
           <BriefEditor brief={brief as unknown as import("@/components/brief-editor").EditableBrief} storyId={id} save={saveBrief} shotOptions={Object.values(SHOT_LIBRARY).map((s) => ({ id: s.id, title: s.title, whatToFilm: s.whatToFilm }))} />
+          </details>
           <details className="mt-5">
             <summary className="cursor-pointer text-sm font-medium">Facts to check, unknowns and safety notes</summary>
             {briefChecks}
@@ -469,22 +504,22 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
           <div className="mt-6 flex flex-wrap items-start gap-4 border-t border-line pt-4">
             <form action={approveBrief}>
               <input type="hidden" name="briefId" value={briefRow!.id} />
-              <SubmitButton pending="Approving…" className="rounded bg-ink px-4 py-2 text-sm font-medium text-white disabled:opacity-60">Approve and send</SubmitButton>
+              <SubmitButton pending="Approving…" className="rounded-full bg-night-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-night-700 disabled:opacity-60">Approve and send</SubmitButton>
             </form>
             <form action={redraftBrief} className="flex min-w-0 flex-1 flex-wrap items-end gap-2">
               <input type="hidden" name="storyId" value={id} />
               <label className="min-w-0 flex-1 text-xs text-ink-soft">What should change? (optional)
                 <input name="note" maxLength={1000} placeholder="e.g. focus on the bank loan, not the panels" className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" />
               </label>
-              <SubmitButton pending="Redrafting…" className="rounded border border-ink px-3 py-1.5 text-sm">Redraft</SubmitButton>
+              <SubmitButton pending="Redrafting…" className="rounded-full border border-ink px-3 py-1.5 text-sm">Redraft</SubmitButton>
             </form>
           </div>
           <p className="mt-2 text-xs text-ink-soft">Save your edits before approving: unsaved changes aren't approved.</p>
         </section>
       ) : (
         <details id="brief" className={`${fold} scroll-mt-4`} open={stage === 1 && !media?.length && !send}>
-          <summary className="cursor-pointer p-4 font-medium"><h2 className="inline text-base font-medium">Brief · approved · {brief.shots.filter((s) => s.status === "essential").length} essential shots</h2></summary>
-          <div className="px-5 pb-5">{briefReadOnly}{briefChecks}<p className="mt-4 text-sm"><a href={`/stories/${id}/print`} target="_blank" rel="noreferrer" className="underline">Printable brief</a></p></div>
+          <summary className="cursor-pointer py-3 font-medium"><h2 className="inline text-base font-medium">Brief · approved · {brief.shots.filter((s) => s.status === "essential").length} essential shots</h2></summary>
+          <div className="pb-5">{briefReadOnly}{briefChecks}<p className="mt-4 text-sm"><a href={`/stories/${id}/print`} target="_blank" rel="noreferrer" className="underline">Printable brief</a></p></div>
         </details>
       )}
 
@@ -492,28 +527,28 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
 
       {approved && readiness && (stage === 1 ? (
         <section id="material" className={`${box} scroll-mt-4`}>
-          <h2 className="font-serif text-xl">Footage</h2>
+          <h2 className="text-xl font-bold tracking-tight">Footage</h2>
           {material}
         </section>
       ) : (
         <details id="material" className={`${fold} scroll-mt-4`}>
-          <summary className="cursor-pointer p-4 font-medium">Footage · {(media ?? []).length} file{(media ?? []).length === 1 ? "" : "s"} received</summary>
-          <div className="px-5 pb-5">{material}</div>
+          <summary className="cursor-pointer py-3 font-medium">Footage · {(media ?? []).length} file{(media ?? []).length === 1 ? "" : "s"} received</summary>
+          <div className="pb-5">{material}</div>
         </details>
       ))}
 
       {approved && stage > 1 && (
         <details className={fold}>
-          <summary className="cursor-pointer p-4 font-medium">Links sent · {(links ?? []).length}</summary>
-          <div className="px-5 pb-5">{linksList}</div>
+          <summary className="cursor-pointer py-3 font-medium">Links sent · {(links ?? []).length}</summary>
+          <div className="pb-5">{linksList}</div>
         </details>
       )}
 
       {latestRendered && (
         <section id="first-cut" className={`${box} scroll-mt-4`}>
-          <h2 className="font-serif text-xl">First cut</h2>
-          <p className="mt-1 text-sm text-ink-soft">Version {renders![0]!.version}, made {new Date(renders![0]!.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "long" })}. {stage >= 4 ? "Signed off." : "Watch it, fix anything, and send it for sign-off."}</p>
-          <Link href={`/stories/${id}/review`} className="mt-3 inline-block rounded bg-ink px-4 py-2 text-sm font-medium text-white">{stage >= 5 ? "Download the package" : stage >= 4 ? "Open the film and package" : stage === 3 ? "See sign-off" : "Watch and review"}</Link>
+          <h2 className="text-xl font-bold tracking-tight">First cut</h2>
+          <p className="mt-1 text-sm text-ink-soft">{renderedCount > 1 ? `Version ${renderedCount}` : "First cut"}, made {new Date(renders![0]!.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "long" })}. {stage >= 4 ? "Signed off." : "Watch it, fix anything, and send it for sign-off."}</p>
+          <Link href={`/stories/${id}/review`} className="mt-3 inline-block rounded-full bg-night-900 px-4 py-2 text-sm font-medium text-white">{stage >= 5 ? "Download the package" : stage >= 4 ? "Open the film and package" : stage === 3 ? "See sign-off" : "Watch and review"}</Link>
         </section>
       )}
 

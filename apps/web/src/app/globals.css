@@ -31,7 +31,10 @@
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
 
   --radius-lg: 0px;
-  --radius-md: 2px;
+  --radius-md: 0px;
+  --radius-sm: 0px;
+  --radius: 0px;
+  --radius-xl: 0px;
 }
 
 html { background: var(--color-paper); color: var(--color-ink); }
