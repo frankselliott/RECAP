@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Brief } from "@studio/core";
@@ -29,7 +30,8 @@ export interface DemoStory {
   packageContents: string[];
 }
 
-const dir = () => join(process.cwd(), "public", "demo", DEMO_SLUG);
+// `next build apps/web` from the repository root runs with the root as cwd, so look in both places.
+const dir = () => [join(process.cwd(), "public"), join(process.cwd(), "apps", "web", "public")].map((p) => join(p, "demo", DEMO_SLUG)).find((d) => existsSync(d)) ?? join(process.cwd(), "public", "demo", DEMO_SLUG);
 
 export async function loadDemo(): Promise<DemoStory | null> {
   try {

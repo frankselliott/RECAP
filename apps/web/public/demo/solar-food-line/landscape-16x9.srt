@@ -1,27 +1,23 @@
 1
-00:00:00,120 --> 00:00:04,400
-Last year, we looked at putting solar panels on the factory
+00:00:00,120 --> 00:00:04,940
+Last year, we looked at putting solar panels on the factory roof.
 
 2
-00:00:04,400 --> 00:00:04,940
-roof.
-
-3
 00:00:05,480 --> 00:00:09,940
 A bank asked for two years of electricity bills and
 
-4
+3
 00:00:09,940 --> 00:00:12,660
 a quote from a certified installer.
 
-5
+4
 00:00:13,360 --> 00:00:16,860
 The panels have been running for six months now.
 
-6
+5
 00:00:17,440 --> 00:00:21,840
 My advice to other businesses is to collect your
 
-7
+6
 00:00:21,840 --> 00:00:25,040
 bills before the first meeting with the bank.

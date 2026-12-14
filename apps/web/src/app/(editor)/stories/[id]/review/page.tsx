@@ -204,7 +204,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
   const nextStage = STAGES.find((s) => state.decisions[s] !== "approved");
 
   return (
-    <main className="grid gap-6 lg:grid-cols-[1fr_360px]">
+    <main className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
       <div className="space-y-6">
         <div>
           <Link href={`/stories/${id}`} className="text-sm text-ink-soft underline">← {story.title}</Link>

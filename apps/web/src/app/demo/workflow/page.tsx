@@ -19,7 +19,7 @@ export default async function Workflow() {
   return (
     <div className="space-y-10">
       <header>
-        <p className="text-xs font-medium uppercase tracking-wide text-ochre">Simulated · nothing is uploaded or processed</p>
+        <p className="text-xs font-medium uppercase tracking-wide text-ochre-ink">Simulated · nothing is uploaded or processed</p>
         <h1 className="mt-1 font-serif text-3xl">Experience the workflow</h1>
         <p className="mt-2 max-w-2xl text-ink-soft">Six steps from idea to package. Try step 2 yourself on your phone; the other steps link to the completed example made by the same pipeline.</p>
       </header>

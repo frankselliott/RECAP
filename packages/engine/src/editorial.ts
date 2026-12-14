@@ -323,3 +323,31 @@ export class RuleBasedPlanner implements Planner {
     return planFromSelection(input, sel, { planner: this.name, editorNotes: sel.editorNotes });
   }
 }
+
+/**
+ * Uses the primary planner (Claude) and, if it fails for any reason (outage, rate limit, bad key,
+ * refusal, cut-off answer), makes the rule-based draft instead and says so in the editor notes,
+ * so a provider problem delays nothing. Missing material is not a provider problem: when the
+ * rule-based planner also cannot plan, its PlanningError is what the editor sees.
+ */
+export class FallbackPlanner implements Planner {
+  readonly name: string;
+  constructor(
+    private readonly primary: Planner,
+    private readonly fallback: Planner = new RuleBasedPlanner(),
+    private readonly log: (msg: string) => void = () => {},
+  ) {
+    this.name = `${primary.name}|${fallback.name}`;
+  }
+  async plan(input: PlanningInput): Promise<PlanResult> {
+    try {
+      return await this.primary.plan(input);
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      this.log(`primary planner ${this.primary.name} failed, using ${this.fallback.name}: ${why}`);
+      const r = await this.fallback.plan(input);
+      const note = `AI selection was unavailable (${why.replace(/\s+/g, " ").slice(0, 160)}), so this is the rule-based draft. Make the first cut again later for an AI selection, or edit this one.`;
+      return { ...r, provenance: { ...r.provenance, editorNotes: [note, ...r.provenance.editorNotes] } };
+    }
+  }
+}

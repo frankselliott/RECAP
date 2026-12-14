@@ -25,9 +25,9 @@ export default async function Stories() {
     .order("due_date", { ascending: true, nullsFirst: false });
   return (
     <main>
-      <div className="flex items-end justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="font-serif text-3xl">Stories</h1>
-        <div className="flex items-center gap-4 text-sm">
+        <div className="flex flex-wrap items-center gap-4 text-sm">
           <a href="/api/export/stories" className="underline">Download CSV</a>
           <form action="/api/export/monthly" method="get" className="flex items-center gap-2">
             <label htmlFor="month" className="text-ink-soft">Monthly report</label>

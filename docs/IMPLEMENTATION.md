@@ -138,3 +138,30 @@ the acceptance table with evidence categories, setup and the smoke test.
 * Demo associations renamed to the supplement's fictional brands (Coastal Renewables Network,
   Regional Clean Power Alliance) with example.org websites.
 * Tests: engine 88, studio 20; e2e-canva 9/9 (Canva simulated), e2e-contributor 10/10, e2e-review 12/12.
+
+## Gate 5: Polish and demonstrate
+
+Summary of what works, what is blocked, untested and deferred: [STATUS.md](STATUS.md). Demo: [DEMO.md](DEMO.md). Deployment: [DEPLOYMENT.md](DEPLOYMENT.md).
+
+| Item | State | Evidence / notes |
+| --- | --- | --- |
+| Completed story leadership can explore without waiting or signing in | ✅ (synthetic) | `/demo`, static files built by `scripts/studio/build-demo.ts` with the real pipeline; e2e-demo 3/3. A real consented story is still needed for an outstanding example |
+| "Experience the workflow" clearly separated from completed examples and live processing | ✅ | Real contributor screen in a simulated mode: files never leave the device (e2e-demo checks no request is sent) |
+| Public demo can't expose private footage or incur processing cost | ✅ | Demo pages read only `public/demo`; no database, storage, worker or Canva calls |
+| Focused revisions | ✅ | `packages/engine/src/revise.ts`, `apps/worker/src/revise-job.ts`; e2e-revise 4/4 |
+| Written story and social drafts in the package (verbatim, no added figures) | ✅ | `packages/studio/src/writeups.ts`; e2e-review |
+| CSV export, monthly report, budget/time/outcome tracking | ✅ | `packages/studio/src/export.ts` (formula-injection safe); `20261214040000_tracking.sql` |
+| Provider failure and recovery | ✅ | AI planner outage → rule-based draft with a note; transcription outage → clear message and "Try again"; e2e-failures 3/3 with real providers and invalid keys; no credential in any message |
+| Accessibility | ✅ (automated) | axe WCAG 2.1 A/AA + best practice on 11 pages at 1280 px and 360 px: 0 violations after fixes (labels on file inputs, heading order, landmarks, contrast, phone overflow). Screen reader testing not done |
+| Inspect rendered films | ✅ | Demo films: −16.2 LUFS, 48 kHz, captions match the words; fixed one-word caption orphans |
+| Deployment | 🟡 | Worker container made a real first cut (Debian 13, FFmpeg 7.1; Debian 12's FFmpeg 5.1 fails). Hosted Supabase profile, new key names, 50 MB Free-plan cap enforced before upload. Not deployed: hosted steps run from Elliott's computer |
+| Remove unnecessary functionality | ✅ | Reviewed: nothing removed. The ElevenLabs adapter and disabled formats stay because the brief asks for replaceable adapters and configurable formats; neither appears in the UI |
+
+### Bugs found and fixed during Gate 5
+
+* The first cut's end card repeated the story title instead of the association's confirmed call to action.
+* A renamed speaker changed the film but not the credits or written drafts.
+* Repeated editor grants could add duplicate RECAP-wide memberships (nulls escape the unique constraint); a partial unique index now prevents it.
+* A one-word caption tail could flash up on its own for half a second.
+* The written story put a comma after the speaker's closing punctuation; attribution now comes before the quote, so the speaker's words are untouched.
+* Building the web app from the repository root left the demo pages empty (the static export was looked up relative to the wrong folder).

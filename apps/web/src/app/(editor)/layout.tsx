@@ -6,7 +6,7 @@ export default async function EditorLayout({ children }: { children: React.React
   return (
     <div className="min-h-dvh">
       <header className="border-b border-line bg-card">
-        <div className="mx-auto flex max-w-6xl items-center gap-6 px-6 py-3 text-sm">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 text-sm sm:px-6">
           <Link href="/" className="font-serif text-lg">
             Story Studio
           </Link>
@@ -15,10 +15,10 @@ export default async function EditorLayout({ children }: { children: React.React
             <Link href="/stories/new">New story</Link>
             <Link href="/settings/canva">Canva</Link>
           </nav>
-          <span className="ml-auto text-ink-soft">{user.email}</span>
+          <span className="ml-auto truncate text-ink-soft">{user.email}</span>
         </div>
       </header>
-      <div className="mx-auto max-w-6xl px-6 py-8">{children}</div>
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">{children}</div>
       <footer className="mx-auto max-w-6xl px-6 pb-8 text-xs text-ink-soft">An independent concept by Elliott Franks. Not an official RECAP product. Demonstration associations are fictional.</footer>
     </div>
   );

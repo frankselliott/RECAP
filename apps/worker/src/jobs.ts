@@ -11,6 +11,7 @@ import {
   AnthropicPlanner,
   BrandProfileSchema,
   RuleBasedPlanner,
+  FallbackPlanner,
   checkMaterial,
   produceBranded,
   runFirstCut,
@@ -86,7 +87,8 @@ export async function checkMediaJob(sb: SupabaseClient, cfg: WorkerConfig, paylo
 function plannerFromEnv(): Planner {
   const e = process.env;
   const has = !!(e.ANTHROPIC_API_KEY || e.ANTHROPIC_AUTH_TOKEN || (e.ANTHROPIC_FEDERATION_RULE_ID && e.ANTHROPIC_ORGANIZATION_ID));
-  return has && e.PLANNER !== "rule-based" ? new AnthropicPlanner() : new RuleBasedPlanner();
+  // A provider failure falls back to the rule-based draft (with a note) instead of failing the first cut.
+  return has && e.PLANNER !== "rule-based" ? new FallbackPlanner(new AnthropicPlanner(), new RuleBasedPlanner(), (m) => console.warn(`[worker] ${m}`)) : new RuleBasedPlanner();
 }
 
 export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { id: string; story_id: string; payload: { mediaVersion: string } }) {

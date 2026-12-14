@@ -22,6 +22,22 @@ async function approveBrief(form: FormData) {
   redirect(`/stories/${b.story_id}`);
 }
 
+/** After a failure (e.g. a transcription provider outage), run the same first cut again. No new uploads. */
+async function retryFirstCut(form: FormData) {
+  "use server";
+  const { sb } = await requireUser();
+  const storyId = String(form.get("storyId"));
+  // Row-level security: only someone who can see this story gets past this read.
+  const { data: st } = await sb.from("stories").select("id, status").eq("id", storyId).maybeSingle();
+  if (!st || st.status !== "failed") redirect(`/stories/${storyId}`);
+  const admin = adminClient();
+  const { data: job } = await admin.from("jobs").select("id").eq("story_id", storyId).eq("kind", "first-cut").eq("status", "failed").order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (!job) redirect(`/stories/${storyId}?error=retry`);
+  await admin.from("jobs").update({ status: "queued", attempts: 0, run_after: new Date().toISOString(), last_error: null, locked_at: null }).eq("id", job.id);
+  await admin.from("stories").update({ status: "first-cut-running", next_action: "Trying the first cut again", updated_at: new Date().toISOString() }).eq("id", storyId);
+  redirect(`/stories/${storyId}`);
+}
+
 async function createLink(form: FormData) {
   "use server";
   const { sb, user } = await requireUser();
@@ -107,13 +123,25 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
   const { data: outcomes } = await sb.from("story_outcomes").select("id, kind, count, note, reported_by, reported_on").eq("story_id", id).order("reported_on", { ascending: false });
 
   return (
-    <main className="grid gap-6 lg:grid-cols-[1fr_340px]">
+    <main className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="space-y-6">
         <div>
           <p className="text-sm text-ink-soft">{(story.associations as { name: string }).name}</p>
           <h1 className="font-serif text-3xl">{story.title}</h1>
           {story.illustrative && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs">Illustrative demonstration</p>}
         </div>
+
+        {story.status === "failed" && (
+          <section role="alert" className="rounded-lg border border-alert bg-alert-soft p-4 text-sm" data-testid="failed-banner">
+            <p className="font-medium">The first cut could not be made.</p>
+            <p className="mt-1">{story.next_action}</p>
+            <p className="mt-1 text-ink-soft">The footage is safe. If a service was briefly unavailable, try again; nothing needs to be uploaded again.</p>
+            <form action={retryFirstCut} className="mt-3">
+              <input type="hidden" name="storyId" value={story.id} />
+              <button className="rounded bg-ink px-4 py-2 font-medium text-white">Try the first cut again</button>
+            </form>
+          </section>
+        )}
 
         <section className={box}>
           <div className="flex items-center justify-between">

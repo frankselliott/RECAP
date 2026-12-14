@@ -223,8 +223,10 @@ export function ContributorAssignment(p: {
   const uploading = Object.values(uploads).some((u) => u.state === "uploading");
   const unlinked = media.filter((m) => !links.some((l) => l.media_id === m.id));
 
+  // Inside the demo page the layout already provides <main>.
+  const Root = p.simulate ? "div" : "main";
   return (
-    <main className="mx-auto max-w-xl pb-28">
+    <Root className="mx-auto max-w-xl pb-28">
       <header className="px-5 pt-6 pb-5" style={{ borderTop: `6px solid ${p.brandColour}` }}>
         <p className="text-sm font-medium text-ink-soft">{p.associationName}</p>
         <h1 className="mt-1 font-serif text-[1.7rem] leading-tight">{p.title}</h1>
@@ -293,7 +295,7 @@ export function ContributorAssignment(p: {
           </button>
         </div>
       </div>
-    </main>
+    </Root>
   );
 }
 
@@ -310,9 +312,9 @@ function ShotCard(props: { card: ShotCardData; index: number; media: MediaRow[];
             <span className={`rounded px-1.5 py-0.5 font-medium ${c.status === "essential" ? "bg-ink text-white" : "bg-line"}`}>{STATUS_LABEL[c.status]}</span>
             {done && <span className="font-medium text-ok">✓ Added</span>}
           </div>
-          <h3 id={`shot-${c.id}`} className="mt-1 font-medium leading-snug">
+          <h2 id={`shot-${c.id}`} className="mt-1 font-medium leading-snug">
             {c.title}
-          </h3>
+          </h2>
           <p className="mt-1 text-sm leading-snug">{c.whatToFilm}</p>
           <p className="mt-1 text-xs text-ink-soft">
             About {c.duration.ideal >= 60 ? `${Math.round(c.duration.ideal / 60)} min` : `${c.duration.ideal} s`}
@@ -379,6 +381,8 @@ function FilePicker(p: { label: string; onPick: (f: FileList) => void; multiple?
         ref={ref}
         type="file"
         className="sr-only"
+        aria-label={p.label}
+        tabIndex={-1}
         accept={p.accept ?? "video/*,image/*,audio/*,application/pdf"}
         multiple={p.multiple}
         onChange={(e) => {

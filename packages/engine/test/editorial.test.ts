@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { assemble } from "../src/assemble.js";
-import { PlanningError, RuleBasedPlanner, planFromSelection, plannerBriefing, speechUnits, type PlanningInput, type Selection } from "../src/editorial.js";
+import { FallbackPlanner, PlanningError, RuleBasedPlanner, planFromSelection, plannerBriefing, speechUnits, type PlanningInput, type Selection } from "../src/editorial.js";
 import { FORMATS } from "../src/formats.js";
 import { AnthropicPlanner } from "../src/planner-anthropic.js";
 import type { Asset } from "../src/schema.js";
@@ -151,6 +151,25 @@ describe("rule-based planner (no AI)", () => {
     const silent: Asset = { ...interview, id: "int-silent", path: "x/silent.mp4", durationSec: 10 };
     const r = await new RuleBasedPlanner().plan({ ...input, interviews: [{ asset: silent, speaker: { name: "Placeholder" }, transcript: { provider: "test", model: "t", language: "en", words: [] } }, ...input.interviews] });
     expect(r.plan.excerpts.every((a) => a.assetId === "int-a")).toBe(true);
+  });
+});
+
+describe("fallback when the AI planner fails", () => {
+  const failing = { name: "claude", plan: async () => { throw new Error("529 overloaded_error"); } };
+  it("makes the rule-based draft and tells the editor why", async () => {
+    const logs: string[] = [];
+    const r = await new FallbackPlanner(failing, new RuleBasedPlanner(), (m) => logs.push(m)).plan(input);
+    expect(r.provenance.planner).toBe("rule-based");
+    expect(r.provenance.editorNotes[0]).toMatch(/AI selection was unavailable \(529 overloaded_error\)/);
+    expect(logs).toHaveLength(1);
+    expect(validateEdl(assemble(r.plan)).ok).toBe(true);
+  });
+  it("uses the AI planner when it works", async () => {
+    const ok = { name: "claude", plan: (i: PlanningInput) => new RuleBasedPlanner().plan(i).then((r) => ({ ...r, provenance: { ...r.provenance, planner: "claude" } })) };
+    expect((await new FallbackPlanner(ok).plan(input)).provenance.planner).toBe("claude");
+  });
+  it("still reports missing material instead of hiding it", async () => {
+    await expect(new FallbackPlanner(failing).plan({ ...input, interviews: [] })).rejects.toBeInstanceOf(PlanningError);
   });
 });
 

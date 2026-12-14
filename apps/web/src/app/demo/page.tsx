@@ -25,7 +25,7 @@ export default async function DemoHome() {
         </Link>
         <Link href="/demo/workflow" className="group block rounded-lg border border-line bg-card p-5 hover:border-ink">
           <div className="mb-4 flex aspect-video w-full items-center justify-center rounded bg-paper text-5xl" aria-hidden>📱</div>
-          <p className="text-xs font-medium uppercase tracking-wide text-ochre">Simulated · nothing is uploaded</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-ochre-ink">Simulated · nothing is uploaded</p>
           <h2 className="mt-1 font-serif text-xl group-hover:underline">Experience the workflow</h2>
           <p className="mt-2 text-sm text-ink-soft">Open the contributor&apos;s phone assignment and try it, then walk through the editorial review exactly as the team sees it.</p>
         </Link>
@@ -38,7 +38,7 @@ export default async function DemoHome() {
             <dd className="text-ink-soft">Made by the real pipeline beforehand and saved as static files. Nothing runs while you watch.</dd>
           </div>
           <div>
-            <dt className="font-medium text-ochre">Simulated demo</dt>
+            <dt className="font-medium text-ochre-ink">Simulated demo</dt>
             <dd className="text-ink-soft">The real contributor screen, with uploads and processing switched off. Files stay on your device.</dd>
           </div>
           <div>
