@@ -17,7 +17,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   if (!Body.safeParse(await req.json().catch(() => ({}))).success) return fail("Please confirm that the footage can be processed for this story.");
   const sb = adminClient();
   const now = new Date().toISOString();
-  await sb.from("contributor_links").update({ processing_consent_at: ctx.consentAt ?? now, submitted_at: now, submission_version: ctx.submissionVersion + 1 }).eq("id", ctx.linkId);
+  // One consent box covers the people filmed and the organisation featured, so the featured
+  // organisation's agreement is recorded here at filming rather than as a later sign-off.
+  await sb.from("contributor_links").update({ processing_consent_at: ctx.consentAt ?? now, featured_consent_at: now, submitted_at: now, submission_version: ctx.submissionVersion + 1 }).eq("id", ctx.linkId);
   const r = await assessReadiness(sb, ctx.storyId);
   if (!r.technicallyComplete) {
     const missing = r.missingEssential.map((m) => m.whatToFilm);

@@ -1,12 +1,12 @@
 {
   "story": {
-    "id": "beccbea6-e6b9-45b2-b172-93c65abb45a9",
+    "id": "f86b4155-7150-413e-b8b7-3e0ac4fbfbc4",
     "title": "Illustrative: solar keeps a food line running",
     "association": "Coastal Renewables Network (fictional)",
     "illustrative": true
   },
   "render": {
-    "id": "83cad184-a67d-41b6-986d-1253e7c802f3",
+    "id": "03ade552-4646-4a17-a890-347fbde610e4",
     "version": 2,
     "method": "ffmpeg"
   },
@@ -24,21 +24,14 @@
       "decision": "approved",
       "note": null,
       "decided_by_label": "editor@example.test",
-      "created_at": "2026-12-14T08:55:54.735425+00:00"
+      "created_at": "2026-12-14T11:22:45.371096+00:00"
     },
     {
       "stage": "association",
       "decision": "approved",
       "note": null,
       "decided_by_label": "reviewer+coastal-renewables-network@example.test",
-      "created_at": "2026-12-14T08:55:54.79372+00:00"
-    },
-    {
-      "stage": "featured-org",
-      "decision": "approved",
-      "note": null,
-      "decided_by_label": "Illustrative Food Processing Co. (review link)",
-      "created_at": "2026-12-14T08:55:54.85209+00:00"
+      "created_at": "2026-12-14T11:22:45.467537+00:00"
     }
   ],
   "factChecks": [
@@ -47,21 +40,21 @@
       "message": "The cut includes a figure the brief does not mention (2 years). Confirm it with the speaker or the association before approval.",
       "quote": "was finance. A bank asked for two years of electricity bills and a",
       "resolution": "Illustrative: the member confirmed the bank's request by email (fictional). The figure stays as said.",
-      "resolved_at": "2026-12-14T08:55:24.134+00:00"
+      "resolved_at": "2026-12-14T11:22:13.147+00:00"
     },
     {
       "kind": "contradiction",
       "message": "The speaker says 6 months, but the brief says 9 months. Check which is right before approval; this line is in the first cut.",
       "quote": "The panels have been running for six months now. We still have some",
       "resolution": "Illustrative: the member confirmed six months; the brief's nine months was a typo. The speaker's words stay as said.",
-      "resolved_at": "2026-12-14T08:55:24.143+00:00"
+      "resolved_at": "2026-12-14T11:22:13.159+00:00"
     }
   ],
   "contributorConsent": [
     {
       "label": "Demo contributor",
-      "consentAt": "2026-12-14T08:54:41.007+00:00",
-      "submittedAt": "2026-12-14T08:54:41.007+00:00"
+      "consentAt": "2026-12-14T11:21:20.185+00:00",
+      "submittedAt": "2026-12-14T11:21:20.185+00:00"
     }
   ],
   "files": [
@@ -79,5 +72,5 @@
     "designId": null,
     "confirmedAt": null
   },
-  "builtAt": "2026-12-14T08:55:57.308Z"
+  "builtAt": "2026-12-14T11:22:47.264Z"
 }

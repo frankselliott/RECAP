@@ -18,6 +18,8 @@ Nothing is deployed yet. The hosted Supabase project exists: `ckicrwphoxeohlowmq
 | Worker | `OPENAI_API_KEY` (transcription), `ANTHROPIC_API_KEY` or the Workload Identity Federation variables (editorial selection) | **yes** |
 | Web server and worker | `CANVA_CLIENT_ID` (not secret), `CANVA_CLIENT_SECRET`, `CANVA_TOKEN_KEY` | **yes** (except the ID) |
 | Web | `APP_URL`, `MAX_UPLOAD_BYTES`, `CONTRIBUTOR_LINK_TTL_DAYS` | no |
+| Worker (email notifications, optional) | `RESEND_API_KEY` | **yes** |
+| Worker (email notifications, optional) | `NOTIFY_FROM` (a sender on a domain verified in Resend), `APP_URL` (for links in the email) | no |
 
 The legacy key names (`NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) still work as fallbacks. Supabase plans to retire legacy keys in late 2026 or early 2027, so use the new keys.
 
@@ -44,6 +46,15 @@ npm run hosted -- check                                  # bucket private, nothi
 ```
 
 The editor grant does not create a user. It adds the row that `actorFor()` reads: a `memberships` row with `association_id` null and the role `recap_editor`.
+
+### Diagnosing the hosted project (read-only)
+
+```bash
+npm run hosted -- jobs [story-id]    # were uploads checked? "none was ever claimed" means no worker is polling this project
+npm run hosted -- duplicates         # stories that look like repeats (same association, due date and title words); deletes nothing
+```
+
+After pulling new migrations, run `npx supabase db push --remote` before redeploying the web app. The critique round added `20261214070000_ux_fixes.sql`, `20261214080000_heartbeat_notifications.sql` and `20261214090000_two_approvals.sql`.
 
 ### Smoke test against the hosted project
 
@@ -86,14 +97,55 @@ docker run --env-file .env.hosted.local -e OPENAI_API_KEY story-studio-worker
 - **FFmpeg 5.1 fails.** Debian 12 ships FFmpeg 5.1, which fails the audio graph, so don't use a Debian 12 base image.
 - **One worker is enough.** Jobs are claimed with row locks, so more workers can be added safely. CPU is the limit: a 3-minute story takes a few minutes on 2 vCPUs.
 - **Resources.** Give it at least 2 vCPU, 4 GB RAM and 20 GB of disk.
-- **Behind a TLS-intercepting proxy.** Add `--secret id=extra_ca,src=<ca.crt>` to the build.
+- **Behind a TLS-intercepting proxy.** Pass the proxy's public CA certificate as a build argument: `--build-arg EXTRA_CA_CERT_B64=$(base64 -w0 <ca.crt>)`. It's a plain argument, not a secret mount, because Railway's Dockerfile builder doesn't support secret mounts. Never pass a private key or a token this way. Railway and Vercel don't need it.
 
-## Web app
+## Web app on Vercel
 
 - **Build.** `npm run build -w @studio/web` uses `next build --webpack`. Turbopack can't resolve the workspace packages' `.js`-suffixed imports.
-- **Run.** Use `next start` on Node 22 with the variables above. `public/demo` holds the leadership demo's static files, about 4 MB.
-- **Host.** Any host that runs a Node server works: a container platform, or a VM behind a TLS proxy. The app needs no filesystem writes.
-- **Not yet chosen.** Choose the host together with how Anthropic auth will work: an API key or Workload Identity Federation.
+- **Import.** In Vercel: Add New > Project > import `frankselliott/RECAP`.
+  - Root Directory: `apps/web`. Keep "Include files outside the root directory in the Build Step" on (the default), because the app imports `packages/engine` and `packages/studio`.
+  - Framework preset: Next.js. Build command: `next build --webpack`. Install command and output: leave the defaults.
+  - Node.js version (Settings > Build and Deployment): 22.x.
+- **Environment variables** (Production and Preview):
+
+  | Name | Value | Sensitive |
+  |---|---|---|
+  | `NEXT_PUBLIC_SUPABASE_URL` | `https://<ref>.supabase.co` | no |
+  | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key | no (it's public by design) |
+  | `SUPABASE_SECRET_KEY` | Supabase secret key | **yes** |
+  | `APP_URL` | the Vercel production address, no trailing slash | no |
+  | `MAX_UPLOAD_BYTES` | `52428800` on the Free plan | no |
+  | `ANTHROPIC_API_KEY` | optional, for AI briefs | **yes** |
+  | `CANVA_CLIENT_ID`, `CANVA_CLIENT_SECRET`, `CANVA_TOKEN_KEY`, `CANVA_REDIRECT_URI` | later, once the Canva callback is registered | secret and token key **yes** |
+
+- **Uploads don't pass through Vercel.** Contributor files go straight to Supabase Storage on signed upload URLs, so Vercel's 4.5 MB request body limit doesn't apply.
+- **After the first deploy.** Set `APP_URL` to the real address and redeploy. Then do the Auth settings above and the Canva callback.
+- **The leadership demo** is static: `/demo` is served from `public/demo` and needs no database.
+
+## Worker on Railway
+
+The worker is a long-running poller, so it needs an always-on container, not a serverless function. It uses the image in `apps/worker/Dockerfile` unchanged.
+
+1. New Project > Deploy from GitHub repo > `frankselliott/RECAP`.
+2. Service > Variables, add `RAILWAY_DOCKERFILE_PATH=apps/worker/Dockerfile`. Railway then builds that Dockerfile from the repo root. Config-as-code files are deprecated on Railway, so the repo doesn't ship one.
+3. Variables, all of them sealed except the URL and the provider name:
+
+   | Name | Value |
+   |---|---|
+   | `SUPABASE_URL` | `https://<ref>.supabase.co` |
+   | `SUPABASE_SECRET_KEY` | Supabase secret key |
+   | `OPENAI_API_KEY` | for transcription (the image defaults to `TRANSCRIPTION_PROVIDER=openai-whisper-1`) |
+   | `ANTHROPIC_API_KEY` | optional. Without it the rule-based editor makes the cut, and the review page says so |
+   | Canva variables | later, same names as on Vercel |
+   | `RESEND_API_KEY`, `NOTIFY_FROM`, `APP_URL` | optional. With them, editors get an email when a first cut is ready or something needs attention, and association reviewers when it's their turn to sign off. Without them the notices only appear on the "This week" page |
+
+   No OpenAI key yet? Add `WITH_LOCAL_ASR=true` and `TRANSCRIPTION_PROVIDER=local-whisper`. Railway passes variables to the build as build arguments, so the image then includes Whisper (bigger and slower).
+4. Settings: no public networking (the worker makes outbound calls only). Restart policy: Always. Resources: at least 2 vCPU and 4 GB RAM.
+5. Deploy, then check the logs for the worker's start line. Within a minute the editor header should say "Processing online" (the worker writes a heartbeat every 30 seconds). A story's "Check footage" job should finish within a minute of an upload.
+
+`GET /api/health` on the web app returns 200 with `{database, processing, waitingJobs, oldestWaitingMinutes}` while the worker is alive, and 503 when the database can't be reached or no worker has been seen for three minutes. Point an uptime monitor at it.
+
+Fly.io works the same way with `fly launch --dockerfile apps/worker/Dockerfile --no-public-ips` and `fly secrets set` for the keys.
 
 ## Before anyone outside the team uses it
 

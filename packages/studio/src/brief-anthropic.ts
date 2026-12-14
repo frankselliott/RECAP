@@ -38,8 +38,10 @@ export class AnthropicBriefGenerator implements BriefGenerator {
       req.existingFootage ? `Existing footage: ${req.existingFootage}` : "",
       req.interviewSubjects ? `Possible interview subjects: ${req.interviewSubjects}` : "",
       req.sensitivities ? `Sensitivities: ${req.sensitivities}` : "",
+      req.products?.length ? `Products to feature, with suggested shots (use these shot ideas; keep essential shots minimal):\n${req.products.map((p) => `- ${p.name}: ${p.shots.map((sh) => `[${sh.shotType}] ${sh.whatToFilm}`).join(" ")}`).join("\n")}` : "",
       req.associationNotes ? `Notes from earlier stories with this association: ${req.associationNotes}` : "",
       "</commissioner_input>",
+      req.redraftNote ? `<editor_redraft_request>\n${req.redraftNote}\n</editor_redraft_request>\nThis is a redraft: change what the editor asks for, as long as it stays within the rules.` : "",
     ]
       .filter(Boolean)
       .join("\n");

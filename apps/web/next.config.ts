@@ -5,6 +5,8 @@ const config: NextConfig = {
   transpilePackages: ["@studio/core", "@studio/engine"],
   serverExternalPackages: ["@anthropic-ai/sdk"],
   poweredByHeader: false,
+  // Association logos (PNG, up to 2 MB) arrive through a server action.
+  experimental: { serverActions: { bodySizeLimit: "3mb" } },
   webpack: (cfg) => {
     cfg.resolve.extensionAlias = { ".js": [".ts", ".tsx", ".js"] };
     return cfg;

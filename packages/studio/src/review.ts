@@ -1,10 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
- * Review and approval rules. Three stages, in order, each on the SAME render:
- *   1. editorial     – a RECAP editor; needs every verification item and review note resolved
+ * Review and approval rules. Two stages by default, in order, each on the SAME render:
+ *   1. editorial     – a RECAP editor; every flagged figure checked and every speaker named
  *   2. association   – a reviewer from the story's own association (not RECAP on its behalf)
- *   3. featured-org  – the organisation featured in the story, through its own review link
+ *   3. featured-org  – only when an editor asks for it: the organisation featured in the story,
+ *                      through its own review link. Otherwise its agreement is captured at filming.
+ * Open review notes are shown but do not block approval.
  * "Changes requested" at any stage sends the story back. A new render starts the stages again.
  * The rules are pure (decideRule) so they can be tested without a database.
  */
@@ -29,9 +31,16 @@ export interface ReviewState {
   latestRenderId: string | null;
   openVerification: number;
   openComments: number;
+  /** Interview speakers with no name yet: a published film must name who is speaking. */
+  unnamedSpeakers?: number;
+  /** True when the featured organisation's own review was requested for this story. */
+  featuredOrgReview?: boolean;
   /** Latest decision per stage for this render. */
   decisions: Partial<Record<Stage, Decision>>;
 }
+
+/** The stages this story needs, in order. */
+export const stagesFor = (s: Pick<ReviewState, "featuredOrgReview">): Stage[] => (s.featuredOrgReview ? STAGES : ["editorial", "association"]);
 
 export type RuleResult = { ok: true } | { ok: false; reason: string };
 
@@ -40,34 +49,37 @@ export function decideRule(s: ReviewState, stage: Stage, decision: Decision, a: 
   const allowed =
     stage === "editorial" ? a.recapEditor : stage === "association" ? a.reviewerFor.includes(s.associationId) : a.featuredOrgLinkFor === s.renderId;
   if (!allowed) return { ok: false, reason: stage === "featured-org" ? "This review link is not for this film." : "You do not have permission to make this decision." };
+  if (stage === "featured-org" && !s.featuredOrgReview) return { ok: false, reason: "This story doesn't need the featured organisation's review." };
   if (decision === "changes-requested") return { ok: true };
-  const before = STAGES.slice(0, STAGES.indexOf(stage));
+  const order = stagesFor(s);
+  const before = order.slice(0, order.indexOf(stage));
   const pending = before.find((b) => s.decisions[b] !== "approved");
   if (pending) return { ok: false, reason: `The ${pending === "featured-org" ? "featured organisation" : pending} approval is needed first.` };
   if (stage === "editorial") {
     if (s.openVerification) return { ok: false, reason: `${s.openVerification} fact${s.openVerification === 1 ? "" : "s"} still need checking before approval.` };
-    if (s.openComments) return { ok: false, reason: `${s.openComments} review note${s.openComments === 1 ? " is" : "s are"} still open.` };
+    if (s.unnamedSpeakers) return { ok: false, reason: "Name every speaker before approval: the film's captions show who is talking." };
   }
   return { ok: true };
 }
 
 /** Story status implied by the latest decisions on the latest render. */
-export function statusAfter(decisions: Partial<Record<Stage, Decision>>): string {
+export function statusAfter(decisions: Partial<Record<Stage, Decision>>, featuredOrgReview = false): string {
   if (Object.values(decisions).includes("changes-requested")) return "changes-requested";
-  if (decisions["featured-org"] === "approved") return "approved";
+  if (featuredOrgReview ? decisions["featured-org"] === "approved" : decisions.association === "approved") return "approved";
   if (decisions.association === "approved") return "awaiting-featured-org";
   if (decisions.editorial === "approved") return "awaiting-association";
   return "in-review";
 }
 
 export async function loadReviewState(sb: SupabaseClient, storyId: string, renderId?: string): Promise<ReviewState> {
-  const { data: story } = await sb.from("stories").select("id, association_id").eq("id", storyId).single();
+  const { data: story } = await sb.from("stories").select("id, association_id, featured_org_review").eq("id", storyId).single();
   if (!story) throw new Error("story not found");
   const { data: latest } = await sb.from("renders").select("id").eq("story_id", storyId).order("version", { ascending: false }).limit(1).maybeSingle();
   const rid = renderId ?? latest?.id ?? null;
   const decisions: ReviewState["decisions"] = {};
   let openVerification = 0;
   let openComments = 0;
+  let unnamedSpeakers = 0;
   if (rid) {
     const { data: ap } = await sb.from("approvals").select("stage, decision, created_at").eq("render_id", rid).order("created_at");
     for (const a of ap ?? []) decisions[a.stage as Stage] = a.decision as Decision;
@@ -75,9 +87,10 @@ export async function loadReviewState(sb: SupabaseClient, storyId: string, rende
     const firstChange = STAGES.findIndex((st) => decisions[st] === "changes-requested");
     if (firstChange >= 0) for (const st of STAGES.slice(firstChange + 1)) delete decisions[st];
     ({ count: openVerification } = await sb.from("verification_items").select("id", { count: "exact", head: true }).eq("render_id", rid).is("resolved_at", null).then((r) => ({ count: r.count ?? 0 })));
+    ({ count: unnamedSpeakers } = await sb.from("media").select("id", { count: "exact", head: true }).eq("story_id", storyId).eq("role", "interview").neq("status", "replaced").or("speaker_name.is.null,speaker_name.eq.,speaker_name.eq.Speaker").then((r) => ({ count: r.count ?? 0 })));
     ({ count: openComments } = await sb.from("review_comments").select("id", { count: "exact", head: true }).eq("render_id", rid).is("resolved_at", null).then((r) => ({ count: r.count ?? 0 })));
   }
-  return { storyId, associationId: story.association_id, renderId: rid, latestRenderId: latest?.id ?? null, openVerification, openComments, decisions };
+  return { storyId, associationId: story.association_id, renderId: rid, latestRenderId: latest?.id ?? null, openVerification, openComments, unnamedSpeakers, featuredOrgReview: !!story.featured_org_review, decisions };
 }
 
 /**
@@ -92,11 +105,11 @@ export async function recordDecision(sb: SupabaseClient, p: { storyId: string; r
   const { error } = await sb.from("approvals").insert({ story_id: p.storyId, render_id: p.renderId, stage: p.stage, decision: p.decision, note: p.note ?? null, decided_by: p.actor.userId ?? null, decided_by_label: p.actor.label });
   if (error) throw new Error(error.message);
   const after = await loadReviewState(sb, p.storyId, p.renderId);
-  const status = statusAfter(after.decisions);
+  const status = statusAfter(after.decisions, after.featuredOrgReview);
   const next: Record<string, string> = {
     "in-review": "Editorial review",
     "changes-requested": `Changes requested (${p.stage}): ${p.note ?? ""}`.slice(0, 300),
-    "awaiting-association": "Waiting for the association's approval",
+    "awaiting-association": "Waiting for the association's sign-off",
     "awaiting-featured-org": "Waiting for the featured organisation's approval",
     approved: "Preparing the publication package",
   };

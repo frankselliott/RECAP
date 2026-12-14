@@ -226,14 +226,19 @@ export function ContributorAssignment(p: {
   // Inside the demo page the layout already provides <main>.
   const Root = p.simulate ? "div" : "main";
   return (
-    <Root className="mx-auto max-w-xl pb-28">
-      <header className="px-5 pt-6 pb-5" style={{ borderTop: `6px solid ${p.brandColour}` }}>
+    <Root className="mx-auto max-w-xl pb-44">
+      <header className="px-5 pt-5 pb-4 [@media(max-height:700px)]:pt-3 [@media(max-height:700px)]:pb-3" style={{ borderTop: `6px solid ${p.brandColour}` }}>
         <p className="text-sm font-medium text-ink-soft">{p.associationName}</p>
-        <h1 className="mt-1 font-serif text-[1.7rem] leading-tight">{p.title}</h1>
-        {p.illustrative && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs font-medium">Illustrative demonstration assignment</p>}
-        {p.simulate && <p className="mt-2 rounded border border-ochre bg-ochre-soft p-2 text-xs">Simulated demo: pick any video or photo to see what a contributor sees. Nothing is uploaded, stored or processed; files stay on this device.</p>}
-        <p className="mt-3 text-[15px] leading-relaxed text-ink-soft">{p.summary}</p>
-        <div className="mt-4" aria-live="polite">
+        <h1 className="mt-1 font-serif text-[1.7rem] leading-tight [@media(max-height:700px)]:text-xl">{p.title}</h1>
+        {p.illustrative && !p.simulate && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs font-medium">Illustrative demonstration assignment</p>}
+        {p.simulate && <p className="mt-2 rounded border border-ochre bg-ochre-soft p-2 text-xs [@media(max-height:700px)]:p-1.5">Simulated demo: pick any video or photo to see what a contributor sees. Nothing is uploaded, stored or processed; files stay on this device.</p>}
+        <p className="mt-2 text-sm font-medium" data-testid="time-estimate">{essential.length} essential shot{essential.length === 1 ? "" : "s"} · about {Math.max(10, essential.length * 5 + 5)} minutes</p>
+        <p className="mt-1 text-xs"><a href="/guide/mobile-filming" target="_blank" className="underline">New to filming on a phone? The 2-minute guide</a></p>
+        <details className="mt-2 text-[15px] leading-relaxed text-ink-soft [@media(max-height:700px)]:text-sm">
+          <summary className="cursor-pointer">{firstSentence(p.summary)}</summary>
+          <p className="mt-1">{p.summary}</p>
+        </details>
+        <div className="mt-4 [@media(max-height:700px)]:mt-2" aria-live="polite">
           <div className="flex justify-between text-sm">
             <span className="font-medium">What to film</span>
             <span>
@@ -246,6 +251,8 @@ export function ContributorAssignment(p: {
         </div>
         {!online && <p className="mt-3 rounded bg-alert-soft px-3 py-2 text-sm">You are offline. Uploads will continue when you reconnect.</p>}
       </header>
+
+      <TestRecording />
 
       <ol className="space-y-4 px-3">
         {p.cards.map((c, i) => (
@@ -274,10 +281,6 @@ export function ContributorAssignment(p: {
             <li key={s}>{s}</li>
           ))}
         </ul>
-        <label className="mt-4 flex items-start gap-3 text-sm">
-          <input type="checkbox" className="mt-1 size-5 accent-ink" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-          <span>Everyone filmed has agreed, and {p.associationName} may process this footage to make the story.</span>
-        </label>
         {submit.state === "missing" && (
           <div className="mt-3 rounded bg-alert-soft p-3 text-sm" role="alert">
             <p className="font-medium">Something needs attention</p>
@@ -288,11 +291,20 @@ export function ContributorAssignment(p: {
         {submit.state === "already" && <p className="mt-3 rounded bg-ok-soft p-3 text-sm">This footage is already being made into a first cut. Add a new take first if you want to change something.</p>}
       </section>
 
-      <div className="fixed inset-x-0 bottom-0 border-t border-line bg-paper/95 p-3 backdrop-blur">
+      <div className="fixed inset-x-0 bottom-0 border-t border-line bg-paper/95 p-3 backdrop-blur [@media(max-height:700px)]:p-2">
         <div className="mx-auto max-w-xl">
-          <button disabled={!consent || uploading || submit.state === "sending"} onClick={finish} className="w-full rounded-lg bg-ink py-3.5 text-base font-medium text-white disabled:opacity-40">
+          {submit.state !== "started" && (
+            <label id="consent" className="mb-2 flex items-start gap-2 text-xs leading-snug [@media(max-height:700px)]:mb-1">
+              <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-ink" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+              <span>Everyone filmed, and the organisation featured, agreed to take part, and {p.associationName} may use this footage to make the story.</span>
+            </label>
+          )}
+          <button disabled={!consent || uploading || submit.state === "sending"} onClick={finish} aria-describedby="finish-why" className="w-full rounded-lg bg-ink py-3.5 text-base font-medium text-white disabled:opacity-40 [@media(max-height:700px)]:py-2.5">
             {uploading ? "Uploading… keep this page open" : submit.state === "sending" ? "Sending…" : "I've finished"}
           </button>
+          {!consent && !uploading && submit.state !== "started" && (
+            <p id="finish-why" className="sr-only">Tick the box above to finish.</p>
+          )}
         </div>
       </div>
     </Root>
@@ -449,5 +461,85 @@ function MediaFeedback({ m, onRemove }: { m: MediaRow; onRemove: () => void }) {
         Don&apos;t use this take
       </button>
     </li>
+  );
+}
+
+function firstSentence(t: string) {
+  const m = t.match(/^.*?[.!?](\s|$)/);
+  return (m ? m[0] : t).trim();
+}
+
+/**
+ * A 10-second practice clip, checked on this phone only: orientation, size, length and
+ * whether sound was recorded. Nothing is uploaded.
+ */
+function TestRecording() {
+  const [result, setResult] = useState<{ ok: string[]; fix: string[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const check = async (f: File | undefined) => {
+    if (!f) return;
+    setBusy(true);
+    const url = URL.createObjectURL(f);
+    const ok: string[] = [];
+    const fix: string[] = [];
+    try {
+      const v = document.createElement("video");
+      v.preload = "metadata";
+      v.muted = true;
+      v.src = url;
+      await new Promise<void>((res, rej) => {
+        v.onloadedmetadata = () => res();
+        v.onerror = () => rej(new Error("unreadable"));
+      });
+      const w = v.videoWidth;
+      const h = v.videoHeight;
+      if (w && h) {
+        if (w >= h) ok.push("Phone held sideways (landscape)");
+        else fix.push("Turn the phone sideways: the film is landscape");
+        if (Math.min(w, h) >= 1080) ok.push(`Sharp enough (${w}×${h})`);
+        else fix.push(`Set the camera to 1080p or 4K (this was ${w}×${h})`);
+      }
+      if (Number.isFinite(v.duration) && v.duration < 5) fix.push("Record for about 10 seconds");
+      if (f.size < 25 * 1024 * 1024) {
+        try {
+          const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+          const ctx = new Ctx();
+          const buf = await ctx.decodeAudioData(await f.arrayBuffer());
+          const data = buf.getChannelData(0);
+          let peak = 0;
+          for (let i = 0; i < data.length; i += 64) peak = Math.max(peak, Math.abs(data[i]!));
+          void ctx.close();
+          if (peak > 0.05) ok.push("Sound recorded");
+          else fix.push("Sound is very quiet: get closer, or use a clip-on microphone");
+        } catch {
+          fix.push("No sound found: check the microphone isn't covered");
+        }
+      }
+    } catch {
+      fix.push("This phone couldn't play the clip back. Try recording again.");
+    } finally {
+      URL.revokeObjectURL(url);
+      setBusy(false);
+      setResult({ ok, fix });
+    }
+  };
+  return (
+    <section className="mx-3 mb-4 rounded-lg border border-line bg-card px-4 py-3" data-testid="test-recording">
+      <details>
+        <summary className="cursor-pointer font-medium">Try a 10-second test first</summary>
+        <p className="mt-1 text-sm text-ink-soft">Record yourself saying your name. We check it on this phone only; nothing is uploaded.</p>
+        <label className="mt-3 inline-block cursor-pointer rounded border border-ink px-3 py-2 text-sm">
+          {busy ? "Checking…" : "Record a test"}
+          <input type="file" accept="video/*" capture="environment" className="sr-only" onChange={(e) => void check(e.target.files?.[0])} />
+        </label>
+        {result && (
+          <ul className="mt-3 space-y-1 text-sm" aria-live="polite">
+            {result.ok.map((t) => <li key={t} className="text-ok">✓ {t}</li>)}
+            {result.fix.map((t) => <li key={t} className="text-alert">→ {t}</li>)}
+            {result.fix.length === 0 && <li>Looks good. Go ahead and film.</li>}
+          </ul>
+        )}
+      </details>
+    </section>
   );
 }

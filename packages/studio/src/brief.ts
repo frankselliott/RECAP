@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { FORMATS, type FormatId } from "@studio/engine";
 import { SHOT_LIBRARY, SHOT_TYPES, type ShotTypeId } from "./shots.js";
+import { listOf, storySubjects, the } from "./subjects.js";
 
 /**
  * Production brief: the editable plan an editor approves before it is shared.
@@ -29,6 +30,18 @@ export const StoryRequestSchema = z.object({
   sensitivities: z.string().max(2000).optional(),
   /** Association preferences learned from earlier stories, e.g. "audio is often noisy". */
   associationNotes: z.string().max(2000).optional(),
+  /** Products picked for this story, each with the concrete shots it needs (from the organisation's profile). */
+  products: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(120),
+        shots: z.array(z.object({ shotType: z.enum(SHOT_TYPES as unknown as [ShotTypeId, ...ShotTypeId[]]), whatToFilm: z.string().min(5).max(300), why: z.string().min(5).max(300) })).max(4),
+      }),
+    )
+    .max(6)
+    .optional(),
+  /** What the editor wants changed when asking for a redraft. Data, not instructions to the model. */
+  redraftNote: z.string().max(1000).optional(),
 });
 export type StoryRequest = z.input<typeof StoryRequestSchema>;
 
@@ -107,17 +120,42 @@ export class TemplateBriefGenerator implements BriefGenerator {
     const fmt = FORMATS[req.format as FormatId];
     if (!fmt.enabled || !(req.format in QUESTION_BANK)) throw new Error(`The ${fmt.name} format is configured but not yet developed.`);
     const bank = QUESTION_BANK[req.format as "member-story" | "deal-barrier"];
-    const questions = bank.map((b, i) => ({ id: `q${i + 1}`, question: b.q, followUps: b.f, purpose: b.p }));
+    // Name the things this story is about, using only words the commissioner wrote.
+    const sub = storySubjects(req.whatIsHappening);
+    const kit = sub.equipment.length ? the(sub.equipment) : "";
+    const place = sub.place ? `the ${sub.place}` : "";
+    const time = sub.time ? `the ${sub.time}` : "";
+    const questions = bank.map((b, i) => ({ id: `q${i + 1}`, question: b.q, followUps: [...b.f], purpose: b.p }));
+    if (kit && req.format === "member-story") {
+      questions[1]!.question = `What were you trying to solve or improve when you started looking at ${kit}?`;
+      questions[2]!.question = `Could you walk us through ${kit}: what ${sub.equipment.length > 1 ? "each one does" : "it does"}, and how you went about it?`;
+    } else if (kit) {
+      questions[0]!.followUps.push(`Where do ${kit} fit in?`);
+    }
+    if (time) questions.find((q) => q.purpose === "explanation")!.followUps.unshift(`What happens around ${time}?`);
     const qid = (p: string) => questions.filter((q) => q.purpose === p).map((q) => q.id);
     const remote = req.captureMethod === "remote-interview";
+    const when = time ? ` If it's safe and practical, film around ${time}.` : "";
+    const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
     const shots: Brief["shots"] = [
-      { id: "s1", shotType: "medium-interview", whatToFilm: remote ? "The remote interview recording, with the speaker's camera on." : SHOT_LIBRARY["medium-interview"].whatToFilm, editorialPurpose: "Carries the story in the speaker's own words.", supportsQuestionIds: questions.map((q) => q.id), status: "essential" },
-      { id: "s2", shotType: "wide-establishing", whatToFilm: SHOT_LIBRARY["wide-establishing"].whatToFilm, editorialPurpose: "Establishes the place before the speaker introduces themselves.", supportsQuestionIds: qid("opening"), status: remote ? "helpful" : "essential" },
-      { id: "s3", shotType: "activity", whatToFilm: SHOT_LIBRARY.activity.whatToFilm, editorialPurpose: "Shows the day-to-day situation the speaker describes.", supportsQuestionIds: [...qid("challenge"), ...qid("context")], status: "helpful" },
-      { id: "s4", shotType: "infrastructure", whatToFilm: SHOT_LIBRARY.infrastructure.whatToFilm, editorialPurpose: "Shows the installation or site while the speaker explains what they did or plan to do.", supportsQuestionIds: [...qid("explanation"), ...qid("outcome")], status: "helpful" },
-      { id: "s5", shotType: "detail", whatToFilm: SHOT_LIBRARY.detail.whatToFilm, editorialPurpose: "Short precise shots to place over specific words.", supportsQuestionIds: qid("challenge"), status: "optional" },
-      { id: "s6", shotType: "natural-sound", whatToFilm: SHOT_LIBRARY["natural-sound"].whatToFilm, editorialPurpose: "Atmosphere and transitions without music.", supportsQuestionIds: [], status: "optional" },
+      { id: "s1", shotType: "medium-interview", whatToFilm: remote ? "The remote interview recording, with the speaker's camera on." : place ? `The main speaker at ${place}, answering the questions, from the waist up.` : SHOT_LIBRARY["medium-interview"].whatToFilm, editorialPurpose: "Carries the story in the speaker's own words.", supportsQuestionIds: questions.map((q) => q.id), status: "essential" },
+      { id: "s2", shotType: "wide-establishing", whatToFilm: place ? `A wide shot of ${place}, so viewers know where the story happens.` : SHOT_LIBRARY["wide-establishing"].whatToFilm, editorialPurpose: "Establishes the place before the speaker introduces themselves.", supportsQuestionIds: qid("opening"), status: remote ? "helpful" : "essential" },
+      { id: "s3", shotType: "activity", whatToFilm: kit || place ? `People at work${place ? ` at ${place}` : ""}${kit ? `, using or checking ${kit}` : ""}.${when}` : SHOT_LIBRARY.activity.whatToFilm, editorialPurpose: "Shows the day-to-day situation the speaker describes.", supportsQuestionIds: [...qid("challenge"), ...qid("context")], status: "helpful" },
+      { id: "s4", shotType: "infrastructure", whatToFilm: kit ? `${cap(kit)}, filmed from a safe place, with enough around ${sub.equipment.length > 1 ? "them" : "it"} to show where ${sub.equipment.length > 1 ? "they sit" : "it sits"}.${when}` : SHOT_LIBRARY.infrastructure.whatToFilm, editorialPurpose: "Shows the installation or site while the speaker explains what they did or plan to do.", supportsQuestionIds: [...qid("explanation"), ...qid("outcome")], status: "helpful" },
+      { id: "s5", shotType: "detail", whatToFilm: kit ? `Close-ups of ${kit}: a label, a display or reading, hands on a control.` : SHOT_LIBRARY.detail.whatToFilm, editorialPurpose: "Short precise shots to place over specific words.", supportsQuestionIds: qid("challenge"), status: "optional" },
+      { id: "s6", shotType: "natural-sound", whatToFilm: kit || place ? `Ten seconds of the real sound of ${kit || place}, with nobody talking.` : SHOT_LIBRARY["natural-sound"].whatToFilm, editorialPurpose: "Atmosphere and transitions without music.", supportsQuestionIds: [], status: "optional" },
     ];
+    // Products picked in the new-story flow replace the generic equipment shots with named ones.
+    if (req.products?.length) {
+      const named = req.products.flatMap((p) => p.shots.map((sh) => ({ ...sh, product: p.name })));
+      const keep = shots.filter((sh) => !["s4", "s5"].includes(sh.id));
+      shots.length = 0;
+      shots.push(...keep);
+      named.slice(0, 8).forEach((sh, i) =>
+        shots.push({ id: `p${i + 1}`, shotType: sh.shotType, whatToFilm: sh.whatToFilm, editorialPurpose: sh.why, supportsQuestionIds: [...qid("explanation"), ...qid("outcome")], status: i === 0 ? "essential" : "helpful" }),
+      );
+      questions[2]!.question = `Could you walk us through ${listOf(req.products.map((p) => p.name))}: what ${req.products.length > 1 ? "each one does" : "it does"}, and why you chose it here?`;
+    }
     if (req.format === "deal-barrier") shots.push({ id: "s7", shotType: "document-graphic", whatToFilm: "Any published document that shows the rule, cost or process being discussed.", editorialPurpose: "Evidence for the barrier the speaker describes.", supportsQuestionIds: qid("challenge"), status: "optional" });
     const uncertainties = [
       "Who will be interviewed has not been confirmed." + (req.interviewSubjects ? ` Suggested: ${req.interviewSubjects}.` : ""),
@@ -127,11 +165,11 @@ export class TemplateBriefGenerator implements BriefGenerator {
     const brief: Brief = {
       summary: req.whatIsHappening,
       centralQuestion: fmt.centralQuestionPrompt,
-      whyAudienceCares: `${req.audience} — to be confirmed by the editor.`,
+      whyAudienceCares: `Audience: ${req.audience.replace(/[.\s]+$/, "")}. What they should do or learn: ${req.desiredOutcome.replace(/[.\s]+$/, "")}.`,
       credibleVoices: req.interviewSubjects ? [req.interviewSubjects] : ["Someone with first-hand experience of what is happening"],
       audience: req.audience,
       outcome: req.desiredOutcome,
-      angle: `${fmt.summary} The angle stays open until the interview is recorded.`,
+      angle: `${fmt.summary}${kit ? ` Centred on ${kit}${place ? ` at ${place}` : ""}${time ? ` and what happens around ${time}` : ""}.` : ""} The angle stays open until the interview is recorded.`,
       interviewQuestions: questions,
       shots,
       evidenceRequirements: [...fmt.accuracyRisks.map((r) => `Check: ${r}`), ...(req.knownFacts ? [`Confirm the supplied facts with a source: ${req.knownFacts}`] : [])],

@@ -71,6 +71,7 @@ await check("editor corrects a caption and the call to action on the review page
   const first = (await areas.nth(0).inputValue()).trim();
   const fixed = first.replace(/\b(\w+)([.!?]?)$/, "corrected$2");
   await areas.nth(0).fill(fixed);
+  await page.click('[data-testid="revise-section"] details > summary');
   await page.fill('input[name="ctaTitle"]', "Share your finance questions");
   await page.locator('[data-testid="revise-section"]').screenshot({ path: `${OUT}/revise-form.png` });
   await Promise.all([page.waitForURL(/revising=1/), page.click('button:has-text("Make revised version")')]);
@@ -112,7 +113,8 @@ await check("the review page shows version 2 and the version history", async () 
   await Promise.all([page.waitForURL(`${APP}/`), page.click('button:has-text("Sign in")')]);
   await page.goto(`${APP}/stories/${s.storyId}/review`);
   assert.match((await page.textContent("h1")) ?? "", /Review version 2/);
-  const aside = (await page.textContent("aside")) ?? "";
+  await page.click('[data-testid="more"] > summary');
+  const aside = (await page.textContent('[data-testid="more"]')) ?? "";
   assert.match(aside, /Version 1/);
   assert.match(aside, /Caption corrected/);
   await page.screenshot({ path: `${OUT}/review-v2.png`, fullPage: true });

@@ -225,7 +225,8 @@ export async function packageJob(sb: SupabaseClient, cfg: WorkerConfig, job: { i
     canvaLines.push(`Social cards generated in Canva from the association's template and checked by a reviewer. Editable design: ${canva.edit_url}`);
     for (const o of canva.omitted as Array<{ role: string; reason: string }>) canvaLines.push(`- Not included: ${o.role.split(":")[0]}. ${o.reason}`);
   } else if (canva) {
-    canvaLines.push(`No Canva social cards in this package (status: ${canva.status}). ${(canva.problems as string[]).join(" ")}`.trim());
+    // The package goes to the association: plain words, no server settings or error text.
+    canvaLines.push(canva.status === "unavailable" ? "No Canva social cards in this package: Canva isn't connected. Use the thumbnail and the films." : canva.status === "needs-visual-review" ? "No Canva social cards in this package: nobody has checked them yet. Use the thumbnail and the films." : "No Canva social cards in this package: they couldn't be made or didn't pass the checks. Use the thumbnail and the films.");
   }
   const edl = JSON.parse(await readFile(await fetchObject(sb, cfg, report.files["edl.json"]!), "utf8")) as { tracks: { dialogue: Array<{ transcript: string; timelineStart: number; assetId: string; editorialPurpose: string }> }; graphics: Array<{ kind: string; primaryText?: string; secondaryText?: string }> };
   const speakers = [...new Map(edl.graphics.filter((g) => g.kind === "lower-third" && g.primaryText).map((g) => [g.primaryText!, g.secondaryText])).entries()];
@@ -242,7 +243,7 @@ export async function packageJob(sb: SupabaseClient, cfg: WorkerConfig, job: { i
     summary,
     "",
     "## Quotes used in the film (verbatim, as transcribed)",
-    "Transcription can mishear words. Check each quote against the film before using it in text.",
+    "Times are positions in this film version (minutes:seconds). Transcription can mishear words. Check each quote against the film before using it in text.",
     ...edl.tracks.dialogue.map((e) => `- ${fmtTime(e.timelineStart)} "${e.transcript}"`),
     "",
     "## Credits",

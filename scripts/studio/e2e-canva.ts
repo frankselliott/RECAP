@@ -164,17 +164,20 @@ await check("editor sees the cards on the review page, cannot confirm a failed c
   await Promise.all([page.waitForURL(`${APP}/`), page.click('button:has-text("Sign in")')]);
   const review = `${APP}/stories/${story.A.storyId}/review`;
   await page.goto(review);
+  await page.click('[data-testid="more"] > summary'); // social cards sit under More
   assert.match((await page.textContent('[data-testid="canva-status"]')) ?? "", /layout check failed/);
   assert.equal(await page.locator('button:has-text("I have checked the cards")').count(), 0);
   await page.locator('[data-testid="canva-section"]').screenshot({ path: `${OUT}/review-canva-failed.png` });
   await Promise.all([page.waitForLoadState("networkidle"), page.click('button:has-text("Make the cards again")')]);
   await worker();
   await page.goto(review);
+  await page.click('[data-testid="more"] > summary'); // social cards sit under More
   assert.match((await page.textContent('[data-testid="canva-status"]')) ?? "", /check them and confirm/);
   assert.equal(await page.locator('[data-testid="canva-section"] img').count(), 4);
   await page.locator('[data-testid="canva-section"]').screenshot({ path: `${OUT}/review-canva-ready-to-check.png` });
   await Promise.all([page.waitForLoadState("networkidle"), page.click('button:has-text("I have checked the cards")')]);
   await page.goto(review);
+  await page.click('[data-testid="more"] > summary'); // social cards sit under More
   assert.match((await page.textContent('[data-testid="canva-status"]')) ?? "", /Checked and ready/);
   await page.goto(`${APP}/settings/canva`);
   const settings = (await page.textContent("main")) ?? "";

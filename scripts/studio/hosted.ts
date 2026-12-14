@@ -5,6 +5,8 @@
  *   npm run hosted -- check                      buckets private, anonymous access blocked, editors listed
  *   npm run hosted -- demo-story <editor-id>     one fictional association + story + contributor link
  *                                                 (creates no users; for the upload smoke test)
+ *   npm run hosted -- jobs [story-id]             is a worker processing this project? queued / stuck jobs
+ *   npm run hosted -- duplicates                  lists stories that look like repeats of one another (read-only)
  */
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
@@ -50,6 +52,42 @@ if (cmd === "check") {
   const s = await createDemoStory(sb, a, arg, {}, 2, "Illustrative: hosted upload smoke test");
   console.log(`Fictional association and story created on ${host}.`);
   console.log(`Contributor link (expires in 2 days): ${process.env.APP_URL ?? "http://127.0.0.1:3000"}/c/${s.token}`);
+} else if (cmd === "jobs") {
+  // Answers "why was my upload never checked?" without guessing: a job nobody claimed means no worker
+  // is polling this project; a claimed job that failed shows its error.
+  let q = sb.from("jobs").select("id, kind, status, attempts, created_at, locked_at, locked_by, last_error, story_id").order("created_at", { ascending: false }).limit(20);
+  if (arg) q = q.eq("story_id", arg);
+  const { data: jobs, error } = await q;
+  if (error) throw new Error(`jobs: ${error.message}`);
+  if (!jobs.length) console.log(arg ? `No jobs for story ${arg}: the upload was never completed, so no check was queued.` : "No jobs yet.");
+  const ago = (t: string) => `${Math.round((Date.now() - Date.parse(t)) / 60000)} min ago`;
+  for (const j of jobs) console.log(`${j.kind.padEnd(11)} ${j.status.padEnd(8)} queued ${ago(j.created_at)} · attempts ${j.attempts}${j.locked_by ? ` · claimed by ${j.locked_by}` : ""}${j.last_error ? ` · ${String(j.last_error).slice(0, 160)}` : ""}`);
+  const claimedEver = jobs.some((j) => j.attempts > 0 || j.locked_by);
+  const waiting = jobs.filter((j) => j.status === "queued" && Date.now() - Date.parse(j.created_at) > 5 * 60000);
+  if (waiting.length && !claimedEver) console.log(`! ${waiting.length} job(s) have waited over 5 minutes and none was ever claimed: no worker is polling ${host}. Deploy the worker (docs/DEPLOYMENT.md, Worker on Railway).`);
+  else if (waiting.length) console.log(`! ${waiting.length} job(s) waiting over 5 minutes: check the worker's logs.`);
+  else if (jobs.length) console.log("✓ no job has waited more than 5 minutes");
+} else if (cmd === "duplicates") {
+  // Read-only. Groups stories with the same association, due date and near-identical title; deletes nothing.
+  const { data, error } = await sb.from("stories").select("id, title, status, due_date, created_at, association_id, associations(name)").order("created_at");
+  if (error) throw new Error(`stories: ${error.message}`);
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2).sort().join(" ");
+  const groups = new Map<string, typeof data>();
+  for (const s of data) {
+    const k = `${s.association_id}|${s.due_date}|${norm(s.title)}`;
+    groups.set(k, [...(groups.get(k) ?? []), s]);
+  }
+  let n = 0;
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    n += g.length - 1;
+    const a = g[0]!;
+    console.log(`\n${g.length} × "${a.title}" · ${(a.associations as unknown as { name: string } | null)?.name} · due ${a.due_date}`);
+    g.forEach((s, i) => console.log(`  ${i === 0 ? "keep?" : "dup  "} ${s.id}  ${s.status.padEnd(14)} created ${s.created_at.slice(0, 16).replace("T", " ")}`));
+  }
+  const tests = data.filter((s) => /^illustrative: ux test story/i.test(s.title));
+  for (const s of tests) console.log(`\nTest story: ${s.id}  "${s.title}"`);
+  console.log(n ? `\n${n} likely duplicate(s). Nothing was deleted.` : "\nNo duplicates found.");
 } else {
-  console.log("usage: check | demo-story <editor-user-id>");
+  console.log("usage: check | demo-story <editor-user-id> | jobs [story-id] | duplicates");
 }

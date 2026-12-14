@@ -15,16 +15,18 @@ export default async function DemoHome() {
       </div>
       <div className="grid gap-5 md:grid-cols-2">
         <Link href="/demo/story" className="group block rounded-lg border border-line bg-card p-5 hover:border-ink">
-          {d && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={demoFile(d.files.poster)} alt="" className="mb-4 aspect-video w-full rounded object-cover" />
-          )}
+          <div className="mb-4 flex aspect-video w-full flex-col justify-between rounded bg-ink p-5 text-white" aria-hidden>
+            <p className="text-xs uppercase tracking-wide opacity-70">{d?.association.name ?? "Example association"}</p>
+            <p className="font-serif text-2xl leading-tight">{d?.title ?? "A completed story"}</p>
+            <p className="flex flex-wrap gap-1.5 text-xs">{["Brief", "Filming", "First cut", "Sign-off", "Package"].map((s) => <span key={s} className="rounded-full bg-white/15 px-2 py-0.5">✓ {s}</span>)}</p>
+          </div>
           <p className="text-xs font-medium uppercase tracking-wide text-ok">Completed example · ready now</p>
           <h2 className="mt-1 font-serif text-xl group-hover:underline">Watch a completed story</h2>
-          <p className="mt-2 text-sm text-ink-soft">The finished film, the original brief, the footage that was supplied, the fact check, every version, the three approvals and the publication package.</p>
+          <p className="mt-2 text-sm text-ink-soft">The finished film, the original brief, the footage that was supplied, the fact check, every version, the sign-off and the publication package.</p>
         </Link>
         <Link href="/demo/workflow" className="group block rounded-lg border border-line bg-card p-5 hover:border-ink">
-          <div className="mb-4 flex aspect-video w-full items-center justify-center rounded bg-paper text-5xl" aria-hidden>📱</div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={demoFile("screens/contributor-phone.jpg")} alt="" className="mb-4 aspect-video w-full rounded border border-line object-cover object-[50%_62%]" />
           <p className="text-xs font-medium uppercase tracking-wide text-ochre-ink">Simulated · nothing is uploaded</p>
           <h2 className="mt-1 font-serif text-xl group-hover:underline">Experience the workflow</h2>
           <p className="mt-2 text-sm text-ink-soft">Open the contributor&apos;s phone assignment and try it, then walk through the editorial review exactly as the team sees it.</p>
@@ -46,9 +48,6 @@ export default async function DemoHome() {
             <dd className="text-ink-soft">Only inside the signed-in editor app, for real stories. Not reachable from this demo.</dd>
           </div>
         </dl>
-        <p className="mt-4 text-ink-soft">
-          The footage is a computer voice over a test pattern, so the film looks technical on purpose. It stands in until an association supplies a real, consented story.
-        </p>
       </section>
     </div>
   );

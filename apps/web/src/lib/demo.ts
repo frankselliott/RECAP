@@ -47,4 +47,4 @@ export async function loadDemoText(name: string): Promise<string> {
 }
 
 export const fmtSec = (s: number | null | undefined) => (s == null ? "–" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
-export const STAGE_LABEL: Record<string, string> = { editorial: "RECAP editorial", association: "Association reviewer", "featured-org": "Featured organisation" };
+export const STAGE_LABEL: Record<string, string> = { editorial: "RECAP editor", association: "Association", "featured-org": "Featured organisation" };
