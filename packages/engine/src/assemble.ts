@@ -118,6 +118,17 @@ export function chunkCaptions(
     if (/[.!?।]$/.test(w.text) && w.end - cur[0]!.start >= minDur) flush();
   }
   flush();
+  // No orphans: a one-word or very short tail (e.g. "roof.") joins the caption before it when the
+  // pair still fits on screen and stays readable, instead of flashing up on its own.
+  for (let i = out.length - 1; i > 0; i--) {
+    const c = out[i]!;
+    const prev = out[i - 1]!;
+    const short = !c.text.includes(" ") || c.end - c.start < minDur;
+    const text = `${prev.text} ${c.text}`;
+    if (short && text.length <= limit && c.end - prev.start <= maxDur + 1.5 && !/[.!?।]$/.test(prev.text)) {
+      out.splice(i - 1, 2, { start: prev.start, end: c.end, text });
+    }
+  }
   // Make captions contiguous within the excerpt, never overlapping.
   return out.map((c, i) => {
     const next = out[i + 1];

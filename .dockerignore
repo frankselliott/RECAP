@@ -1,0 +1,15 @@
+**/node_modules
+**/.next
+.git
+.env
+.env.*
+!.env.example
+.venv-asr
+.worker
+.worker-e2e
+.cache
+fixtures/media
+apps/web/public/demo
+supabase/.temp
+supabase/.branches
+**/*.log

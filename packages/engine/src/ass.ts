@@ -54,7 +54,7 @@ export function wrapBalanced(text: string, maxChars: number, maxLines: number): 
   return out;
 }
 
-function fontFor(brand: BrandProfile, text: string, kind: "heading" | "body"): string {
+export function fontFor(brand: BrandProfile, text: string, kind: "heading" | "body"): string {
   const base = kind === "heading" ? brand.typography.headingFont : brand.typography.bodyFont;
   // Non-Latin scripts fall back to the configured script font when the brand font lacks them.
   if (brand.typography.scriptFallbackFont && /[^\u0000-ɏ -⁯₠-⃏]/.test(text)) {

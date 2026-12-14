@@ -1,0 +1,356 @@
+{
+  "kind": "completed-example",
+  "label": "Illustrative demonstration. Fictional association, computer voice over a test pattern. Not a real story.",
+  "builtAt": "2026-12-14T08:56:21.786Z",
+  "builtWith": "scripts/studio/build-demo.ts (the real Story Studio pipeline, run locally on illustrative fixtures)",
+  "title": "Illustrative: solar keeps a food line running",
+  "association": {
+    "name": "Coastal Renewables Network (fictional)",
+    "website": "coastal-renewables.example.org"
+  },
+  "format": "member-story",
+  "captureMethod": "guided-phone",
+  "brief": {
+    "angle": "A business or person explaining a practical clean energy experience in their own words. The angle stays open until the interview is recorded.",
+    "shots": [
+      {
+        "id": "s1",
+        "status": "essential",
+        "shotType": "medium-interview",
+        "whatToFilm": "The main speaker answering the questions, from the waist up.",
+        "editorialPurpose": "Carries the story in the speaker's own words.",
+        "supportsQuestionIds": [
+          "q1",
+          "q2",
+          "q3",
+          "q4",
+          "q5",
+          "q6"
+        ]
+      },
+      {
+        "id": "s2",
+        "status": "essential",
+        "shotType": "wide-establishing",
+        "whatToFilm": "The whole building, site or street, so viewers know where the story happens.",
+        "editorialPurpose": "Establishes the place before the speaker introduces themselves.",
+        "supportsQuestionIds": [
+          "q1"
+        ]
+      },
+      {
+        "id": "s3",
+        "status": "helpful",
+        "shotType": "activity",
+        "whatToFilm": "The speaker or staff doing the work the story is about.",
+        "editorialPurpose": "Shows the day-to-day situation the speaker describes.",
+        "supportsQuestionIds": [
+          "q2",
+          "q4"
+        ]
+      },
+      {
+        "id": "s4",
+        "status": "helpful",
+        "shotType": "infrastructure",
+        "whatToFilm": "The solar panels, battery, inverter or site being discussed, filmed from a safe place.",
+        "editorialPurpose": "Shows the installation or site while the speaker explains what they did or plan to do.",
+        "supportsQuestionIds": [
+          "q3",
+          "q5"
+        ]
+      },
+      {
+        "id": "s5",
+        "status": "optional",
+        "shotType": "detail",
+        "whatToFilm": "A close view of one important thing: a meter, a label, hands on a control.",
+        "editorialPurpose": "Short precise shots to place over specific words.",
+        "supportsQuestionIds": [
+          "q2",
+          "q4"
+        ]
+      },
+      {
+        "id": "s6",
+        "status": "optional",
+        "shotType": "natural-sound",
+        "whatToFilm": "Ten seconds of the real sound of the place: machines, a generator, the market.",
+        "editorialPurpose": "Atmosphere and transitions without music.",
+        "supportsQuestionIds": []
+      }
+    ],
+    "outcome": "Members see a practical example and ask the association for help with finance",
+    "summary": "Illustrative: a member food processor installed rooftop solar after power cuts kept stopping its production lines.",
+    "audience": "Other association members considering rooftop solar",
+    "structure": [
+      {
+        "note": "The speaker introduces the situation in a sentence the audience recognises.",
+        "purpose": "opening"
+      },
+      {
+        "note": "The practical problem or decision they faced, in their words.",
+        "purpose": "challenge"
+      },
+      {
+        "note": "What changed, with any figures the speaker states and the association can verify.",
+        "purpose": "evidence"
+      },
+      {
+        "note": "Where things stand now, including what is still uncertain.",
+        "purpose": "outcome"
+      },
+      {
+        "note": "What they would tell a peer considering the same step.",
+        "purpose": "practical-advice"
+      }
+    ],
+    "uncertainties": [
+      "Who will be interviewed has not been confirmed.",
+      "The story's outcome is not assumed; the edit will follow what the speaker actually says."
+    ],
+    "credibleVoices": [
+      "Someone with first-hand experience of what is happening"
+    ],
+    "centralQuestion": "What did this person or business actually do, and what happened as a result?",
+    "proposedOutputs": [
+      "Short documentary film (45–90 s), 16:9 and 9:16",
+      "Subtitle file",
+      "Short written story",
+      "Social post copy",
+      "Branded thumbnail"
+    ],
+    "whyAudienceCares": "Other association members considering rooftop solar — to be confirmed by the editor.",
+    "followUpQuestions": [
+      "Who is the best person to interview, and have they agreed?"
+    ],
+    "interviewQuestions": [
+      {
+        "id": "q1",
+        "purpose": "opening",
+        "question": "Could you tell us who you are and what your business does?",
+        "followUps": [
+          "How long have you been operating here?"
+        ]
+      },
+      {
+        "id": "q2",
+        "purpose": "challenge",
+        "question": "What were you trying to solve or improve when you started looking at clean energy?",
+        "followUps": [
+          "What was happening day to day before?"
+        ]
+      },
+      {
+        "id": "q3",
+        "purpose": "explanation",
+        "question": "What did you decide to do, and how did you go about it?",
+        "followUps": [
+          "Who helped you along the way?"
+        ]
+      },
+      {
+        "id": "q4",
+        "purpose": "challenge",
+        "question": "What was harder than you expected?",
+        "followUps": [
+          "How did you deal with it?"
+        ]
+      },
+      {
+        "id": "q5",
+        "purpose": "outcome",
+        "question": "What has changed since then, if anything?",
+        "followUps": [
+          "Is there anything you can measure, such as bills or downtime? Only if you have the records."
+        ]
+      },
+      {
+        "id": "q6",
+        "purpose": "practical-advice",
+        "question": "What would you tell another business thinking about the same step?",
+        "followUps": [
+          "What would you do differently next time?"
+        ]
+      }
+    ],
+    "evidenceRequirements": [
+      "Check: Savings or output figures stated without a source document.",
+      "Check: Implying the association or RECAP caused an outcome it only supported.",
+      "Check: Presenting one business's experience as typical of the market.",
+      "Confirm the supplied facts with a source: The company installed rooftop solar last year. The panels have been running for 9 months."
+    ],
+    "safetyAndPermissions": [
+      "Everyone who appears on camera agrees to be filmed and to the film being published by the association.",
+      "Do not climb onto roofs or enter restricted areas; film installations from a safe place.",
+      "Do not film private documents, customer details or commercially sensitive figures without permission."
+    ],
+    "generator": "template"
+  },
+  "shots": [
+    {
+      "key": "s1",
+      "shotType": "medium-interview",
+      "status": "essential",
+      "whatToFilm": "The main speaker answering the questions, from the waist up.",
+      "supplied": true
+    },
+    {
+      "key": "s2",
+      "shotType": "wide-establishing",
+      "status": "essential",
+      "whatToFilm": "The whole building, site or street, so viewers know where the story happens.",
+      "supplied": true
+    },
+    {
+      "key": "s3",
+      "shotType": "activity",
+      "status": "helpful",
+      "whatToFilm": "The speaker or staff doing the work the story is about.",
+      "supplied": false
+    },
+    {
+      "key": "s4",
+      "shotType": "infrastructure",
+      "status": "helpful",
+      "whatToFilm": "The solar panels, battery, inverter or site being discussed, filmed from a safe place.",
+      "supplied": true
+    },
+    {
+      "key": "s5",
+      "shotType": "detail",
+      "status": "optional",
+      "whatToFilm": "A close view of one important thing: a meter, a label, hands on a control.",
+      "supplied": false
+    },
+    {
+      "key": "s6",
+      "shotType": "natural-sound",
+      "status": "optional",
+      "whatToFilm": "Ten seconds of the real sound of the place: machines, a generator, the market.",
+      "supplied": false
+    }
+  ],
+  "footage": [
+    {
+      "name": "interview.mp4",
+      "role": "interview",
+      "still": "footage-1.jpg",
+      "durationSec": 58.592,
+      "resolution": "1920×1080",
+      "sizeBytes": 38330920,
+      "checks": "Passed automatic checks",
+      "findings": [],
+      "speaker": "Placeholder Speaker, Computer voice (fictional)",
+      "fulfils": [
+        "The main speaker answering the questions, from the waist up."
+      ]
+    },
+    {
+      "name": "factory-wide.mp4",
+      "role": "supporting",
+      "still": "footage-2.jpg",
+      "durationSec": 15,
+      "resolution": "1920×1080",
+      "sizeBytes": 27145499,
+      "checks": "Passed automatic checks",
+      "findings": [],
+      "speaker": null,
+      "fulfils": [
+        "The whole building, site or street, so viewers know where the story happens."
+      ]
+    },
+    {
+      "name": "panel-detail.mp4",
+      "role": "supporting",
+      "still": "footage-3.jpg",
+      "durationSec": 10,
+      "resolution": "1280×720",
+      "sizeBytes": 811059,
+      "checks": "Passed automatic checks",
+      "findings": [],
+      "speaker": null,
+      "fulfils": [
+        "The solar panels, battery, inverter or site being discussed, filmed from a safe place."
+      ]
+    }
+  ],
+  "versions": [
+    {
+      "version": 1,
+      "method": "ffmpeg",
+      "durationSec": 36.92,
+      "planner": "rule-based",
+      "changes": []
+    },
+    {
+      "version": 2,
+      "method": "ffmpeg",
+      "durationSec": 28.84,
+      "planner": "rule-based",
+      "changes": [
+        "Removed excerpt “My name is PlaySolder, Speaker, and this is a fictional t…”",
+        "Caption corrected: “…businesses is to correct…” → “…businesses is to collect…”",
+        "Speaker shown as “Placeholder Speaker, Computer voice (fictional)” (was “Speaker”)"
+      ]
+    }
+  ],
+  "verification": [
+    {
+      "kind": "unverified-figure",
+      "message": "The cut includes a figure the brief does not mention (2 years). Confirm it with the speaker or the association before approval.",
+      "quote": "was finance. A bank asked for two years of electricity bills and a",
+      "at_sec": 27.16,
+      "brief_statement": null,
+      "resolution": "Illustrative: the member confirmed the bank's request by email (fictional). The figure stays as said."
+    },
+    {
+      "kind": "contradiction",
+      "message": "The speaker says 6 months, but the brief says 9 months. Check which is right before approval; this line is in the first cut.",
+      "quote": "The panels have been running for six months now. We still have some",
+      "at_sec": 42.12,
+      "brief_statement": "The panels have been running for 9 months.",
+      "resolution": "Illustrative: the member confirmed six months; the brief's nine months was a typo. The speaker's words stay as said."
+    }
+  ],
+  "approvals": [
+    {
+      "stage": "editorial",
+      "decision": "approved",
+      "by": "editor@example.test",
+      "at": "2026-12-14T08:55:54.735425+00:00"
+    },
+    {
+      "stage": "association",
+      "decision": "approved",
+      "by": "reviewer+coastal-renewables-network@example.test",
+      "at": "2026-12-14T08:55:54.79372+00:00"
+    },
+    {
+      "stage": "featured-org",
+      "decision": "approved",
+      "by": "Illustrative Food Processing Co. (review link)",
+      "at": "2026-12-14T08:55:54.85209+00:00"
+    }
+  ],
+  "files": {
+    "film16x9": "film-16x9.mp4",
+    "film9x16": "film-9x16.mp4",
+    "poster": "poster.jpg",
+    "subtitles": "landscape-16x9.srt",
+    "storySheet": "story.md",
+    "writtenStory": "written-story.md",
+    "socialCopy": "social-copy.md",
+    "approvalRecord": "approval-record.json"
+  },
+  "packageContents": [
+    "thumbnail.png",
+    "vertical-9x16.mp4",
+    "vertical-9x16.srt",
+    "landscape-16x9.mp4",
+    "landscape-16x9.srt",
+    "story.md",
+    "written-story.md",
+    "social-copy.md"
+  ]
+}

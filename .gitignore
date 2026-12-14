@@ -4,4 +4,14 @@ out/
 fixtures/media/
 *.log
 .env
-.env.local
+.env.*
+!.env.example
+!.env.hosted.example
+.venv-asr/
+.worker/
+.worker-e2e/
+supabase/.temp/
+supabase/.branches/
+.next/
+*.tsbuildinfo
+next-env.d.ts

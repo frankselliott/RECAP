@@ -3,10 +3,21 @@
   "private": true,
   "version": "0.1.0",
   "description": "RECAP Story Studio: an independent concept for association story production. Not an official RECAP product.",
-  "workspaces": ["packages/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "fixtures": "bash scripts/make-fixtures.sh"
+    "fixtures": "bash scripts/make-fixtures.sh",
+    "dev": "npm run dev -w @studio/web",
+    "worker": "npm run start -w @studio/worker",
+    "dev:hosted": "node --env-file=.env.hosted.local node_modules/next/dist/bin/next dev apps/web",
+    "build:hosted": "node --env-file=.env.hosted.local node_modules/next/dist/bin/next build --webpack apps/web",
+    "start:hosted": "node --env-file=.env.hosted.local node_modules/next/dist/bin/next start apps/web",
+    "worker:hosted": "node --env-file=.env.hosted.local --import tsx apps/worker/src/index.ts",
+    "grant-editor:hosted": "node --env-file=.env.hosted.local --import tsx scripts/studio/grant-editor.ts",
+    "hosted": "node --env-file=.env.hosted.local --import tsx scripts/studio/hosted.ts"
   }
 }

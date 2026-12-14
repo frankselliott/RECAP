@@ -134,3 +134,14 @@ describe("captions and subtitle text", () => {
     expect(ass).toContain(`\\fn${neutralBrand.typography.scriptFallbackFont}`);
   });
 });
+
+describe("caption orphans", () => {
+  it("joins a one-word tail to the caption before it instead of showing it alone", async () => {
+    const { chunkCaptions } = await import("../src/assemble.js");
+    const words = "Last year, we looked at putting solar panels on the factory roof.".split(" ").map((t, i) => ({ start: i * 0.4, end: i * 0.4 + 0.35, text: t }));
+    const ex = { id: "e1", assetId: "a", sourceIn: 0, sourceOut: 5, transcript: words.map((w) => w.text).join(" "), words, purpose: "opening" } as never;
+    const c = chunkCaptions(ex, 0, 38, 2);
+    expect(c).toHaveLength(1);
+    expect(c[0]!.text).toMatch(/factory roof\.$/);
+  });
+});
