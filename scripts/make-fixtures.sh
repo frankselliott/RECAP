@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Generates SYNTHETIC placeholder media for automated engine tests.
+# These are not real footage and must never be presented as an editorial demonstration.
+set -euo pipefail
+OUT="${1:-fixtures/media}"
+mkdir -p "$OUT"
+FONT=/usr/share/fonts/opentype/inter/Inter-Bold.otf
+ff() { ffmpeg -hide_banner -loglevel error -y "$@"; }
+
+# "Interview": 60 s, 1080p25, tone bursts that mimic speech rhythm with natural pauses.
+ff -f lavfi -i "testsrc2=s=1920x1080:r=25:d=60" \
+   -f lavfi -i "aevalsrc='0.35*sin(2*PI*190*t)*(0.55+0.45*sin(2*PI*3.1*t))*lt(mod(t\,6.5)\,5.6)':s=48000:d=60" \
+   -vf "drawtext=fontfile=$FONT:text='FIXTURE INTERVIEW %{pts\:hms}':x=60:y=60:fontsize=48:fontcolor=white:box=1:boxcolor=black@0.5" \
+   -c:v libx264 -preset veryfast -crf 23 -c:a aac -b:a 128k -shortest "$OUT/interview.mp4"
+
+# B-roll 1: landscape with ambient noise (natural sound).
+ff -f lavfi -i "mandelbrot=s=1920x1080:r=25" -f lavfi -i "anoisesrc=color=pink:amplitude=0.08:d=15" -t 15 \
+   -vf "drawtext=fontfile=$FONT:text='FIXTURE B-ROLL A':x=60:y=60:fontsize=48:fontcolor=white" \
+   -c:v libx264 -preset veryfast -crf 23 -c:a aac -shortest "$OUT/broll-wide.mp4"
+
+# B-roll 2: vertical phone clip, HEVC in MOV, no audio.
+ff -f lavfi -i "life=s=540x960:r=30:mold=10:ratio=0.2:death_color=#1b3a4b:life_color=#e9c46a,scale=1080:1920:flags=neighbor" -t 12 \
+   -vf "drawtext=fontfile=$FONT:text='FIXTURE VERTICAL':x=60:y=120:fontsize=64:fontcolor=white" \
+   -c:v libx265 -preset ultrafast -x265-params log-level=error -tag:v hvc1 "$OUT/broll-vertical.mov"
+
+# B-roll 3: detail shot, 720p, with ambience.
+ff -f lavfi -i "cellauto=s=1280x720:r=25:rule=110,format=yuv420p" -f lavfi -i "anoisesrc=color=brown:amplitude=0.05:d=10" -t 10 \
+   -c:v libx264 -preset veryfast -crf 23 -c:a aac -shortest "$OUT/broll-detail.mp4"
+
+# Corrupt file for failure tests.
+head -c 200000 "$OUT/interview.mp4" > "$OUT/truncated.mp4"
+
+# Quiet interview for audio-warning tests.
+ff -f lavfi -i "color=c=gray:s=1280x720:r=25:d=8" -f lavfi -i "aevalsrc='0.004*sin(2*PI*200*t)':s=48000:d=8" \
+   -c:v libx264 -preset veryfast -c:a aac -shortest "$OUT/quiet.mp4"
+
+# Neutral placeholder logo (not a real organisation's mark).
+ff -f lavfi -i "color=c=black@0.0:s=600x200,format=rgba" -frames:v 1 \
+   -vf "drawtext=fontfile=$FONT:text='DEMO ASSOCIATION':x=(w-tw)/2:y=(h-th)/2:fontsize=56:fontcolor=white" "$OUT/logo.png"
+echo "fixtures written to $OUT"
