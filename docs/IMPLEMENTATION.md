@@ -17,11 +17,22 @@ Legend: ✅ done and tested · 🟡 partly done · ⛔ blocked · ⬜ not starte
 | Normalisation to cached mezzanine (CFR, rotation applied, H.264, 48 kHz) keyed by content hash; originals untouched | ✅ | `src/normalize.ts`; cache test |
 | Bangla script fallback font selection | 🟡 | font switching tested in ASS output; Noto Sans Bengali must be installed in the worker image (TTF) before a Bangla render is proven |
 | **Real editorial demonstration with consented footage** | ⛔ | No consented footage supplied yet. All renders so far use synthetic fixtures (`scripts/make-fixtures.sh`): test patterns and tones, clearly labelled on screen. They prove the deterministic pipeline only, **not** film quality. |
-| Transcription with word timestamps | ⛔ | Provider not yet chosen (Anthropic, the chosen AI provider, has no speech-to-text). Network access to providers is blocked in the current development session. |
-| AI editorial selection (excerpts + B-roll mapping as a validated plan) | ⬜ | Will use Anthropic with strict output schemas; needs `ANTHROPIC_API_KEY` and network access |
+| Transcription with word timestamps, swappable adapter | ✅ (local) / 🟡 (hosted) | `src/transcribe.ts`. `TRANSCRIPTION_PROVIDER` = `local-whisper` (faster-whisper on the worker, `workers/asr`), `openai-whisper-1` or `elevenlabs-scribe`. Local adapter tested on a computer-voice recording (word timings ordered, key words recognised). Hosted adapters tested against mocked responses and a mocked request (form fields, upload size) only: no provider keys yet. Text-only models such as `gpt-transcribe` are rejected because they return no timings. Provider choice is still open with Elliott. |
+| Editorial selection that cannot invent quotes or timecodes | ✅ | `src/editorial.ts`. Planners pick ranges of numbered speech units; the system maps them to word-boundary source ranges with breath handles that never run into neighbouring words, and uses the speaker's verbatim words. Invented unit ids, repeated words, backwards ranges and unsupplied footage are dropped and reported. 16 unit tests |
+| AI editorial selection with Claude | 🟡 | `src/planner-anthropic.ts`: `claude-opus-5-5`, structured output constrained to `SelectionSchema`, server-side refusal fallback, refusal and truncation turned into plain-language errors. Tested with a stubbed client only: **no Anthropic credentials yet** (API key or Workload Identity Federation both work with no code change) |
+| Rule-based planner (no AI) | ✅ | Deterministic draft used when no AI credentials are configured; labels itself "made without AI" in the editor notes |
+| Story formats | ✅ | `src/formats.ts`: Member story and Deal barrier fully specified (structure, accuracy risks, target length); policy explainer, market opportunity and association achievement configured but disabled |
+| Automatic first cut job | ✅ (synthetic) | `src/firstcut.ts`, `src/cli.ts`: checks → normalise → transcribe → sufficiency check → select → assemble → validate → render 16:9 and 9:16. Asks for material in plain language instead of cutting when there is no usable interview or too little speech. End-to-end test renders both outputs from a computer-voice interview and checks every caption is a word the speaker said |
+
+### Sources read (2026-12-14)
+
+* recap.asia: read. RECAP describes itself as the peak industry forum for renewable energy in the Asia-Pacific, initiated by the Smart Energy Council and launched at COP29 (2024), with headquarters planned for Indonesia.
+* Director of Communications and Marketing listing (LinkedIn): read. It confirms the pilot to April 2027, the weekly story cycle, white-labelled output in each association's voice kept separate from RECAP's own brand, production spend tracking, story-level outcome reporting, approval by featured organisations before publication, and that Canva and Claude are among the expected tools.
+* Communications Project Officer listing (LinkedIn): **not readable** from the build environment (LinkedIn serves a sign-in wall). The verified requirements in the brief are used for this role.
 
 ### Bugs found and fixed during Gate 1
 
+* faster-whisper's bundled PyAV decoder failed with the installed PyAV version (`metadata_errors` argument). The ASR worker now decodes audio with the system FFmpeg instead.
 * FFmpeg 6.1 `amix` stopped the whole mix at 3 s when layers began with `adelay`, and `adelay`
   was not applied reliably in a long chain. Audio layers are now built as
   `[silence][clip][silence]` with `concat`, each exactly the film's length, mixed over a silent bed.
@@ -30,7 +41,7 @@ Legend: ✅ done and tested · 🟡 partly done · ⛔ blocked · ⬜ not starte
 ### Latest test run
 
 ```
-packages/engine: vitest run
- Test Files  2 passed (2)
-      Tests  30 passed (30)
+packages/engine: vitest run (2026-12-14)
+ Test Files  4 passed (4)
+      Tests  52 passed (52)
 ```

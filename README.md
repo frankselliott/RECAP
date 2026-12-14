@@ -14,7 +14,7 @@ for the checklist, test evidence and what is blocked.
 
 | Gate | State |
 | --- | --- |
-| 1. Prove a real film | Deterministic FFmpeg engine working and tested on **synthetic fixtures**. A real editorial demonstration is blocked on consented footage and transcription access. |
+| 1. Prove a real film | Engine, transcription (local Whisper working; hosted adapters ready), editorial selection and the automatic first-cut job work end to end on **synthetic material** (computer voice, test patterns). A real editorial demonstration is blocked on consented footage; AI selection is waiting for Anthropic credentials (rule-based planner used meanwhile). |
 | 2. Branded production | Not started |
 | 3. Contributor journey | Not started |
 | 4. Review and repeatability | Not started |
@@ -24,7 +24,10 @@ for the checklist, test evidence and what is blocked.
 
 ```
 packages/engine   Media engine: EDL schema + validation, material checks, normalisation cache,
-                  documentary assembler, FFmpeg renderer, subtitle export
+                  documentary assembler, FFmpeg renderer, subtitle export, transcription
+                  adapters, story formats, editorial selection (Claude or rule-based),
+                  automatic first-cut job (src/firstcut.ts, CLI in src/cli.ts)
+workers/asr       Local speech-to-text with word timings (faster-whisper, CPU)
 scripts/          Fixture generation
 docs/             Implementation checklist and findings
 ```
@@ -35,7 +38,18 @@ Requires Node 22+ and FFmpeg/FFprobe 6+ built with libass, libx264 and libx265.
 
 ```bash
 npm install
-npm run fixtures          # generates SYNTHETIC placeholder clips into fixtures/media (gitignored)
+python3 -m venv .venv-asr && .venv-asr/bin/pip install -r workers/asr/requirements.txt   # local transcription
+npm run fixtures          # generates SYNTHETIC placeholder clips into fixtures/media (gitignored); needs espeak-ng for the computer-voice interview
 npm test                  # unit + media integration tests
 npx tsx packages/engine/test/render-fixture.ts   # renders out/story-fixture-1/*.mp4 for inspection
 ```
+
+## Configuration
+
+| Variable | Purpose |
+| --- | --- |
+| `TRANSCRIPTION_PROVIDER` | `local-whisper` (default), `openai-whisper-1` or `elevenlabs-scribe` |
+| `WHISPER_PYTHON`, `WHISPER_MODEL` | Python interpreter with faster-whisper, model name (default `base`) |
+| `OPENAI_API_KEY` / `ELEVENLABS_API_KEY` | Hosted transcription credentials |
+| `ANTHROPIC_API_KEY`, or the Workload Identity Federation variables (`ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_IDENTITY_TOKEN_FILE`) | Enables Claude editorial selection; without them the rule-based planner is used |
+| `PLANNER=rule-based` | Force the rule-based planner |

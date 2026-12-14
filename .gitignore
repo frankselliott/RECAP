@@ -5,3 +5,4 @@ fixtures/media/
 *.log
 .env
 .env.local
+.venv-asr/

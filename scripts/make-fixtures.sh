@@ -37,4 +37,20 @@ ff -f lavfi -i "color=c=gray:s=1280x720:r=25:d=8" -f lavfi -i "aevalsrc='0.004*s
 # Neutral placeholder logo (not a real organisation's mark).
 ff -f lavfi -i "color=c=black@0.0:s=600x200,format=rgba" -frames:v 1 \
    -vf "drawtext=fontfile=$FONT:text='DEMO ASSOCIATION':x=(w-tw)/2:y=(h-th)/2:fontsize=56:fontcolor=white" "$OUT/logo.png"
+# Synthetic SPEECH interview (computer voice, fictional script) for transcription and
+# editorial-selection tests. Needs espeak-ng; skipped when it is not installed.
+if command -v espeak-ng >/dev/null; then
+  SCRIPT="My name is Placeholder Speaker and this is a fictional test recording made by a computer voice. \
+We run a small food processing business, and power cuts were stopping our production lines several times a week. \
+Last year we looked at putting solar panels on the factory roof. \
+The hardest part was finance. The bank asked for two years of electricity bills and a quote from a certified installer. \
+Our association helped us find an installer and explained what the bank needed. \
+The panels have been running for six months now. We still have some power cuts, but production rarely stops. \
+My advice to other businesses is to collect your bills before the first meeting with the bank. It saves weeks."
+  espeak-ng -s 155 -g 8 -w "$OUT/speech.wav" "$SCRIPT"
+  ff -f lavfi -i "testsrc2=s=1920x1080:r=25" -i "$OUT/speech.wav" \
+     -vf "drawtext=fontfile=$FONT:text='SYNTHETIC VOICE FIXTURE %{pts\:hms}':x=60:y=60:fontsize=48:fontcolor=white:box=1:boxcolor=black@0.5" \
+     -c:v libx264 -preset veryfast -crf 23 -c:a aac -b:a 128k -ar 48000 -ac 2 -shortest "$OUT/interview-speech.mp4"
+  rm -f "$OUT/speech.wav"
+fi
 echo "fixtures written to $OUT"
