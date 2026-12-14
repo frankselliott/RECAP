@@ -389,7 +389,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
   return (
     <main className="mx-auto max-w-4xl space-y-6">
       <div>
-        <p className="text-sm text-ink-soft">{assocName}{story.illustrative ? " · fictional demonstration" : ""}</p>
+        <p className="text-sm text-ink-soft">{assocName}{story.illustrative ? " · illustrative, not reviewed by the organisation" : ""}</p>
         <h1 className="font-serif text-3xl">{story.title}</h1>
       </div>
 
@@ -401,8 +401,8 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
           {step.detail && <p className="text-sm text-ink-soft">{step.detail}</p>}
         </div>
         {/* In-page anchors are plain links: a client-side hash change stops the next server action redirect from refreshing the page. */}
-        {step.href?.startsWith("#") && <a href={step.href} className="rounded bg-ink px-4 py-2 text-sm font-medium text-white">{step.button}</a>}
-        {step.href && !step.href.startsWith("#") && <Link href={step.href} className="rounded bg-ink px-4 py-2 text-sm font-medium text-white">{step.button}</Link>}
+        {step.href?.startsWith("#") && <a href={step.href} className="rounded-full bg-green-500 px-5 py-2.5 text-sm font-semibold text-ink hover:bg-green-600">{step.button}</a>}
+        {step.href && !step.href.startsWith("#") && <Link href={step.href} className="rounded-full bg-green-500 px-5 py-2.5 text-sm font-semibold text-ink hover:bg-green-600">{step.button}</Link>}
       </section>
       {error && <p role="alert" className="rounded bg-alert-soft p-3 text-sm">{MESSAGES[error] ?? "Something went wrong. Try again."}</p>}
       {saved && <p role="status" className="rounded bg-ok-soft p-3 text-sm">{saved === "redraft" ? "Here's a new draft. The earlier one is kept." : "Saved. The earlier version is kept."}</p>}

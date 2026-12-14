@@ -21,14 +21,14 @@ const APP = process.env.APP_URL ?? "http://localhost:3000";
   }
   for (const [vp, label] of [[{ width: 1280, height: 900 }, "desk"], [{ width: 360, height: 740 }, "phone"]]) {
     const anon = await b.newContext({ viewport: vp });
-    for (const u of ["/sign-in", "/demo", "/demo/story", "/demo/workflow", "/demo/workflow/contributor", token]) await audit(anon, u, label);
+    for (const u of ["/sign-in", "/guide/mobile-filming", "/demo", "/demo/story", "/demo/workflow", "/demo/workflow/contributor", token]) await audit(anon, u, label);
     const ed = await b.newContext({ viewport: vp });
     const p = await ed.newPage();
     await p.goto(APP + "/sign-in");
     await p.fill('input[name="email"]', "editor@example.test");
     await p.fill('input[name="password"]', "demo-password-change-me");
     await Promise.all([p.waitForURL(APP + "/"), p.click('button:has-text("Sign in")')]);
-    for (const u of ["/", "/stories/new", `/stories/${sid}`, `/stories/${sid}/review`, "/settings/canva", "/settings/associations"]) await audit(ed, u, label);
+    for (const u of ["/", "/overview", "/stories/new", "/stories/new/blank", `/stories/${sid}`, `/stories/${sid}/review`, "/settings/canva", "/settings/associations"]) await audit(ed, u, label);
   }
   console.log(out.join("\n") || "no violations");
   await b.close();

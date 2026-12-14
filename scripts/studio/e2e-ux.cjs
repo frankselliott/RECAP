@@ -42,14 +42,14 @@ async function signIn(ctx) {
   ok(`association settings save details and a new brand version (v${brand.version})`);
 
   // B1: a double click creates one story, which opens; it uses the association's currency.
-  await p.goto(APP + "/stories/new");
+  await p.goto(APP + "/stories/new/blank");
   await p.selectOption('select[name="associationId"]', assocId);
   const title = `UX e2e ${Date.now()}`;
   await p.fill('textarea[name="whatIsHappening"]', "A winery battery keeps a cool room running through evening peak pricing.");
   await p.fill('input[name="audience"]', "Winery owners");
   await p.fill('input[name="desiredOutcome"]', "Owners ask the association about batteries");
   await p.fill('input[name="targetDate"]', "2027-03-01");
-  await p.click("summary");
+  await p.click("main summary");
   await p.fill('input[name="title"]', title);
   const btn = p.locator('button:has-text("Create story and draft the brief")');
   await btn.dblclick();
@@ -73,13 +73,13 @@ async function signIn(ctx) {
 
   // B3/C5: stage header and next action as the main button.
   assert.ok(await p.getByTestId("stage-header").isVisible());
-  assert.equal(await p.locator('[data-testid="stage-header"] [aria-current="step"]').innerText(), "Brief");
+  assert.equal(await p.locator('[data-testid="stage-header"] [aria-current="step"]').textContent(), "Brief");
   const next = p.getByTestId("next-action");
   assert.match(await next.innerText(), /Review and approve the brief/);
   await next.locator("a").first().click();
   await p.click('button:has-text("Approve and send")');
   await p.getByTestId("first-cut-why").waitFor({ timeout: 30000 });
-  assert.equal(await p.locator('[data-testid="stage-header"] [aria-current="step"]').innerText(), "Filming");
+  assert.equal(await p.locator('[data-testid="stage-header"] [aria-current="step"]').textContent(), "Filming");
   assert.match(await p.getByTestId("first-cut-why").innerText(), /Still missing: .*Interview/i);
   ok("stage header, next-action button and the reason the first cut can't start");
 

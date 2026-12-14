@@ -233,6 +233,7 @@ export function ContributorAssignment(p: {
         {p.illustrative && !p.simulate && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs font-medium">Illustrative demonstration assignment</p>}
         {p.simulate && <p className="mt-2 rounded border border-ochre bg-ochre-soft p-2 text-xs [@media(max-height:700px)]:p-1.5">Simulated demo: pick any video or photo to see what a contributor sees. Nothing is uploaded, stored or processed; files stay on this device.</p>}
         <p className="mt-2 text-sm font-medium" data-testid="time-estimate">{essential.length} essential shot{essential.length === 1 ? "" : "s"} · about {Math.max(10, essential.length * 5 + 5)} minutes</p>
+        <p className="mt-1 text-xs"><a href="/guide/mobile-filming" target="_blank" className="underline">New to filming on a phone? The 2-minute guide</a></p>
         <details className="mt-2 text-[15px] leading-relaxed text-ink-soft [@media(max-height:700px)]:text-sm">
           <summary className="cursor-pointer">{firstSentence(p.summary)}</summary>
           <p className="mt-1">{p.summary}</p>

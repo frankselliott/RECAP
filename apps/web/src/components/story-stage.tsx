@@ -26,14 +26,11 @@ export function StageHeader({ status }: { status: string }) {
   const at = stageIndex(status);
   return (
     <nav aria-label="Story stage" data-testid="stage-header">
-      <ol className="flex flex-wrap gap-x-1 gap-y-2 text-xs">
+      <ol className="flex flex-wrap border-b border-line text-xs font-semibold uppercase tracking-[0.08em]">
         {STAGES.map((s, i) => (
-          <li key={s} className={`flex items-center gap-1 ${i === at ? "font-semibold text-ink" : i < at ? "text-ok" : "text-ink-soft"}`}>
-            <span aria-current={i === at ? "step" : undefined} className={`rounded-full px-2 py-0.5 ${i === at ? "bg-ink text-white" : i < at ? "bg-ok-soft" : "bg-line"}`}>
-              {i < at ? "✓ " : ""}
-              {s}
-            </span>
-            {i < STAGES.length - 1 && <span aria-hidden="true" className="text-ink-soft">→</span>}
+          <li key={s} className={`px-3 py-2 ${i === at ? "bg-green-500 pr-5 text-ink [clip-path:polygon(0_0,100%_0,calc(100%-10px)_100%,0_100%)]" : i < at ? "text-ink-soft" : "text-ink-soft"}`}>
+            {i < at && <span aria-hidden="true">✓ </span>}
+            <span aria-current={i === at ? "step" : undefined}>{s}</span>
           </li>
         ))}
       </ol>

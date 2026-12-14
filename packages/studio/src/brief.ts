@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { FORMATS, type FormatId } from "@studio/engine";
 import { SHOT_LIBRARY, SHOT_TYPES, type ShotTypeId } from "./shots.js";
-import { storySubjects, the } from "./subjects.js";
+import { listOf, storySubjects, the } from "./subjects.js";
 
 /**
  * Production brief: the editable plan an editor approves before it is shared.
@@ -30,6 +30,16 @@ export const StoryRequestSchema = z.object({
   sensitivities: z.string().max(2000).optional(),
   /** Association preferences learned from earlier stories, e.g. "audio is often noisy". */
   associationNotes: z.string().max(2000).optional(),
+  /** Products picked for this story, each with the concrete shots it needs (from the organisation's profile). */
+  products: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(120),
+        shots: z.array(z.object({ shotType: z.enum(SHOT_TYPES as unknown as [ShotTypeId, ...ShotTypeId[]]), whatToFilm: z.string().min(5).max(300), why: z.string().min(5).max(300) })).max(4),
+      }),
+    )
+    .max(6)
+    .optional(),
   /** What the editor wants changed when asking for a redraft. Data, not instructions to the model. */
   redraftNote: z.string().max(1000).optional(),
 });
@@ -135,6 +145,17 @@ export class TemplateBriefGenerator implements BriefGenerator {
       { id: "s5", shotType: "detail", whatToFilm: kit ? `Close-ups of ${kit}: a label, a display or reading, hands on a control.` : SHOT_LIBRARY.detail.whatToFilm, editorialPurpose: "Short precise shots to place over specific words.", supportsQuestionIds: qid("challenge"), status: "optional" },
       { id: "s6", shotType: "natural-sound", whatToFilm: kit || place ? `Ten seconds of the real sound of ${kit || place}, with nobody talking.` : SHOT_LIBRARY["natural-sound"].whatToFilm, editorialPurpose: "Atmosphere and transitions without music.", supportsQuestionIds: [], status: "optional" },
     ];
+    // Products picked in the new-story flow replace the generic equipment shots with named ones.
+    if (req.products?.length) {
+      const named = req.products.flatMap((p) => p.shots.map((sh) => ({ ...sh, product: p.name })));
+      const keep = shots.filter((sh) => !["s4", "s5"].includes(sh.id));
+      shots.length = 0;
+      shots.push(...keep);
+      named.slice(0, 8).forEach((sh, i) =>
+        shots.push({ id: `p${i + 1}`, shotType: sh.shotType, whatToFilm: sh.whatToFilm, editorialPurpose: sh.why, supportsQuestionIds: [...qid("explanation"), ...qid("outcome")], status: i === 0 ? "essential" : "helpful" }),
+      );
+      questions[2]!.question = `Could you walk us through ${listOf(req.products.map((p) => p.name))}: what ${req.products.length > 1 ? "each one does" : "it does"}, and why you chose it here?`;
+    }
     if (req.format === "deal-barrier") shots.push({ id: "s7", shotType: "document-graphic", whatToFilm: "Any published document that shows the rule, cost or process being discussed.", editorialPurpose: "Evidence for the barrier the speaker describes.", supportsQuestionIds: qid("challenge"), status: "optional" });
     const uncertainties = [
       "Who will be interviewed has not been confirmed." + (req.interviewSubjects ? ` Suggested: ${req.interviewSubjects}.` : ""),

@@ -14,7 +14,7 @@ export default async function Associations() {
           <li key={a.id} className="flex flex-wrap items-center gap-3 p-4">
             <div className="min-w-0 flex-1">
               <Link href={`/settings/associations/${a.id}`} className="font-medium underline-offset-2 hover:underline">{a.name}</Link>
-              <p className="text-sm text-ink-soft">{[a.country, a.website, a.default_currency].filter(Boolean).join(" · ")}{a.illustrative ? " · fictional demonstration" : ""}</p>
+              <p className="text-sm text-ink-soft">{[a.country, a.website, a.default_currency].filter(Boolean).join(" · ")}{a.illustrative ? " · illustrative, not reviewed by the organisation" : ""}</p>
             </div>
             <Link href={`/settings/associations/${a.id}`} className="rounded border border-ink px-3 py-1 text-sm">Open</Link>
           </li>

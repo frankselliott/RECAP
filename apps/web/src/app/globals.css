@@ -1,23 +1,44 @@
 @import "tailwindcss";
 
+/* Story Studio style guide (14 Dec 2026): indigo chrome, RECAP green only for the next action,
+   cool white surfaces ruled with hairlines, orange for "needs you". The older token names are
+   kept and remapped so every screen picks up the palette. */
 @theme {
-  --color-ink: #1f2a2e;
-  --color-ink-soft: #4a5559;
-  --color-paper: #f7f5f0;
+  --color-night-950: #110d3d;
+  --color-night-900: #1d1760;
+  --color-night-700: #2c2680;
+  --color-night-300: #8e8bc2;
+  --color-green-500: #00a780;
+  --color-green-600: #00936f;
+  --color-green-700: #007f62;
+  --color-mint-400: #38c68b;
+
+  --color-ink: #14122e;
+  --color-ink-soft: #5b5a72;
+  --color-paper: #f4f5f7;
   --color-card: #ffffff;
-  --color-line: #e2ded4;
-  --color-ochre: #b8862b;
-  --color-ochre-soft: #f3e7cc;
-  --color-ochre-ink: #7a5714;
-  --color-alert: #a23b2a;
-  --color-alert-soft: #f6e1dc;
-  --color-ok: #2f6b4f;
-  --color-ok-soft: #dfece4;
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-serif), Georgia, serif;
+  --color-line: #d9dae3;
+  --color-ochre: #ea6020;
+  --color-ochre-soft: #fdeadf;
+  --color-ochre-ink: #c94001;
+  --color-alert: #d12c2c;
+  --color-alert-soft: #fbe4e4;
+  --color-ok: #007f62;
+  --color-ok-soft: #dcf3ec;
+
+  --font-sans: var(--font-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  --radius-lg: 0px;
+  --radius-md: 2px;
 }
 
 html { background: var(--color-paper); color: var(--color-ink); }
 body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
-:focus-visible { outline: 2px solid var(--color-ochre); outline-offset: 2px; }
+/* Headings that used the old serif now use the grotesk at heading weight. */
+.font-serif { font-weight: 700; letter-spacing: -0.015em; }
+:focus-visible { outline: 2px solid var(--color-green-700); outline-offset: 2px; }
 .shot-diagram svg { width: 100%; height: auto; display: block; }
+.tabular { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

@@ -36,7 +36,7 @@ export default async function PrintBrief({ params, searchParams }: { params: Pro
         <PrintButton />
       </div>
       <header className="border-b-2 border-black pb-2">
-        <p className="text-xs uppercase tracking-wide">{assoc} · Production brief{story.due_date ? ` · needed by ${story.due_date}` : ""}{story.illustrative ? " · fictional demonstration" : ""}</p>
+        <p className="text-xs uppercase tracking-wide">{assoc} · Production brief{story.due_date ? ` · needed by ${story.due_date}` : ""}{story.illustrative ? " · illustrative, not reviewed by the organisation" : ""}</p>
         <h1 className="font-serif text-2xl">{story.title}</h1>
       </header>
       <section className="mt-3 grid grid-cols-[1fr_auto] gap-4">

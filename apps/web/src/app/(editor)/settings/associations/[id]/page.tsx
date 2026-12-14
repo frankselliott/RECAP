@@ -120,7 +120,7 @@ export default async function AssociationSettings({ params, searchParams }: { pa
       <div>
         <Link href="/settings/associations" className="text-sm underline">All associations</Link>
         <h1 className="mt-1 font-serif text-3xl">{a.name}</h1>
-        {a.illustrative && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs">Fictional demonstration association</p>}
+        {a.illustrative && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs">Illustrative: public facts only, not reviewed or endorsed by this organisation</p>}
       </div>
       <p className="text-sm text-ink-soft" data-testid="canva-line">{canvaLine}{canEdit && <> <Link href="/settings/canva" className="underline">Canva settings</Link></>}</p>
       {error && <p role="alert" className="rounded bg-alert-soft p-3 text-sm">{MESSAGES[error] ?? MESSAGES.save}</p>}
