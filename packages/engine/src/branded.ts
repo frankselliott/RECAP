@@ -113,11 +113,12 @@ export async function produceBranded(i: BrandedInput): Promise<BrandedOutputs> {
   }
 
   // ---------------- thumbnail: a clean SOURCE frame of the first speaker shot (no burned-in captions)
-  const aroll = i.edl.tracks.video.find((v) => v.role === "a-roll" && v.assetId);
+  // The longest speaker shot in the film as cut, taken from its middle: never a slate or title card at the head of the file.
+  const aroll = i.edl.tracks.video.filter((v) => v.role === "a-roll" && v.assetId).sort((a, b) => b.timelineEnd - b.timelineStart - (a.timelineEnd - a.timelineStart))[0];
   const src = aroll ? i.edl.assets.find((a) => a.id === aroll.assetId) : undefined;
   const stillPath = join(i.outDir, "thumbnail-frame.png");
   const ffThumb = join(i.outDir, `${i.edl.storyId}-thumbnail.png`);
-  const [stillSrc, stillAt] = src && aroll ? [safeJoin(i.mediaRoot, src.path), aroll.sourceIn + Math.min(1, (aroll.timelineEnd - aroll.timelineStart) / 2)] : [i.ffmpegFilm, 1];
+  const [stillSrc, stillAt] = src && aroll ? [safeJoin(i.mediaRoot, src.path), aroll.sourceIn + (aroll.timelineEnd - aroll.timelineStart) / 2] : [i.ffmpegFilm, 1];
   await runOk(FFMPEG, ["-hide_banner", "-y", "-v", "error", "-nostdin", "-ss", stillAt.toFixed(3), "-i", stillSrc, "-frames:v", "1", stillPath], { timeoutMs: 60_000 });
   let thumbnail: BrandedOutputs["thumbnail"];
   const renderFallback = async (reason: string, designUrl?: string): Promise<BrandedOutputs["thumbnail"]> => {

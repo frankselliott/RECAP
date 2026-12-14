@@ -143,8 +143,10 @@ export function buildAss(edl: Edl): string {
       ev(1, g.start, g.end, "LTName", fade + assText(g.primaryText), fontFor(b, g.primaryText, "heading"));
       if (g.secondaryText) ev(1, g.start, g.end, "LTRole", fade + assText(g.secondaryText), fontFor(b, g.secondaryText, "body"));
     } else if (g.kind === "end-card-text" || g.kind === "title") {
-      const yOffset = Math.round(H * 0.06);
-      ev(2, g.start, g.end, "EndTitle", `{\\fad(300,0)\\pos(${W / 2},${H / 2 - (g.secondaryText ? yOffset : 0)})}` + assText(g.primaryText), fontFor(b, g.primaryText, "heading"));
+      // Titles wrap to the frame: long titles never run off the edges of the vertical film.
+      const title = wrapBalanced(assText(g.primaryText), portrait ? 18 : 34, 4);
+      const yOffset = Math.round(H * 0.03) + Math.round((endTitle * 1.15 * title.length) / 2);
+      ev(2, g.start, g.end, "EndTitle", `{\\fad(300,0)\\pos(${W / 2},${H / 2 - (g.secondaryText ? yOffset : 0)})}` + title.join("\\N"), fontFor(b, g.primaryText, "heading"));
       if (g.secondaryText) {
         const sub = wrapBalanced(assText(g.secondaryText), portrait ? 28 : 48, 3).join("\\N");
         ev(2, g.start, g.end, "EndSub", `{\\fad(300,0)\\pos(${W / 2},${H / 2 + yOffset})}` + sub, fontFor(b, g.secondaryText, "body"));

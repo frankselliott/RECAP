@@ -7,7 +7,7 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { applyRevision, assemble, normalise, renderEdl, validateEdl, type Asset, type EditorialPlan } from "@studio/engine";
+import { applyRevision, assemble, normalise, produceBranded, renderEdl, validateEdl, type Asset, type Edl, type EditorialPlan } from "@studio/engine";
 import { fetchObject, type WorkerConfig } from "./jobs.js";
 
 const OUTPUTS = [
@@ -18,7 +18,7 @@ const OUTPUTS = [
 const exists = (p: string) => stat(p).then((s) => s.size > 0, () => false);
 
 export async function reviseJob(sb: SupabaseClient, cfg: WorkerConfig, job: { id: string; story_id: string; payload: { renderId: string; ops: unknown[]; requestedBy: string } }) {
-  const { data: story } = await sb.from("stories").select("id, association_id").eq("id", job.story_id).single();
+  const { data: story } = await sb.from("stories").select("id, association_id, title").eq("id", job.story_id).single();
   const { data: from } = await sb.from("renders").select("id, version, report").eq("id", job.payload.renderId).single();
   if (!story || !from) throw new Error("story or version not found");
   const rep = from.report as { files: Record<string, string>; disclosure?: string; planner?: unknown; mediaVersion?: string };
@@ -53,6 +53,7 @@ export async function reviseJob(sb: SupabaseClient, cfg: WorkerConfig, job: { id
     return key;
   };
   const renders = [];
+  let landscape: { edl: Edl; video: string } | undefined;
   for (const out of OUTPUTS) {
     const v = validateEdl(assemble({ ...r.plan, output: { ...r.plan.output, width: out.width, height: out.height } }));
     if (!v.ok) throw new Error(`Revised edit failed validation: ${v.issues.map((i) => i.message).join("; ")}`);
@@ -62,13 +63,25 @@ export async function reviseJob(sb: SupabaseClient, cfg: WorkerConfig, job: { id
     const res = await renderEdl(v.edl, { mediaRoot: root, outDir: dir, preset: "veryfast" });
     files[`${out.name}.mp4`] = await up(res.videoPath, `${out.name}.mp4`);
     files[`${out.name}.srt`] = await up(res.srtPath, `${out.name}.srt`);
-    if (out.name === "landscape-16x9") files["edl.json"] = await up(join(dir, "edl.json"), "edl.json");
+    if (out.name === "landscape-16x9") {
+      files["edl.json"] = await up(join(dir, "edl.json"), "edl.json");
+      landscape = { edl: v.edl, video: res.videoPath };
+    }
     renders.push({ name: out.name, durationSec: res.probe.durationSec, edlHash: res.edlHash, method: "ffmpeg" as const });
   }
   const planPath = join(outDir, "editorial-plan.json");
   await writeFile(planPath, JSON.stringify(r.plan, null, 2));
   files["editorial-plan.json"] = await up(planPath, "editorial-plan.json");
-  if (rep.files["thumbnail.png"]) files["thumbnail.png"] = rep.files["thumbnail.png"]; // brand and footage unchanged
+  // A new thumbnail from this version's own cut, so it never shows a frame the revision removed.
+  if (landscape) {
+    const b = await produceBranded({ edl: landscape.edl, ffmpegFilm: landscape.video, mediaRoot: root, outDir: join(outDir, "branded"), fields: { title: story.title } }).catch(() => null);
+    if (b) {
+      const key = `${story.association_id}/${story.id}/renders/${job.id}/thumbnail.png`;
+      const { error: tErr } = await sb.storage.from("media").upload(key, await readFile(b.thumbnail.path), { upsert: true, contentType: "image/png" });
+      if (!tErr) files["thumbnail.png"] = key;
+    }
+  }
+  if (!files["thumbnail.png"] && rep.files["thumbnail.png"]) files["thumbnail.png"] = rep.files["thumbnail.png"];
 
   const { data: last } = await sb.from("renders").select("version").eq("story_id", story.id).order("version", { ascending: false }).limit(1).single();
   const { data: render, error } = await sb

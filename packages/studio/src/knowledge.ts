@@ -3,9 +3,13 @@
  *
  * Every fact here is public and carries its source. Nothing is invented: where a source
  * gave no figure, there is no figure. Organisations are real partners named in RECAP's own
- * Clean Energy Deal Hub. They have not reviewed or endorsed this concept, so the app shows
- * no logos or brand colours for them and labels every story made from this file illustrative.
- * Best guesses offered as answers are marked as guesses and must be confirmed by a person.
+ * Clean Energy Deal Hub (its public titles and summaries only). They have not reviewed or
+ * endorsed this concept, so the app shows no logos or brand colours for them and labels
+ * every story made from this file illustrative.
+ *
+ * The profile does not choose the story. The person picks a broad kind of story first;
+ * the profile then fills in the detail (facts, context, likely speakers, places, shots),
+ * every suggestion marked as a suggestion for a person to confirm.
  */
 import type { ShotTypeId } from "./shots.js";
 
@@ -24,24 +28,39 @@ export interface Product {
   id: string;
   name: string;
   category: string;
-  /** One line on what picking this adds to the story. */
+  /** One line on what featuring this adds to the story. */
   adds: string;
   description: Sourced;
-  /** Pre-selected when the organisation is picked. */
-  likely: boolean;
   shots: ProductShot[];
-  /** A best-guess one-line story for this product, to be confirmed. */
-  storyGuess: string;
-  /** A best-guess filming location, to be confirmed. */
+  /** A best-guess filming location if this is featured, to be confirmed. */
   placeGuess: string;
 }
+
+/** Broad kinds of story. Deliberately not tied to any one organisation. */
+export const STORY_IDEAS = [
+  { id: "milestone", name: "A milestone", line: "Something switched on, signed, funded or finished." },
+  { id: "customer", name: "A customer's experience", line: "Someone whose costs, work or day changed." },
+  { id: "people", name: "People and skills", line: "Training, jobs and the people doing the work." },
+  { id: "partnership", name: "A partnership", line: "Organisations working together, often across borders." },
+  { id: "barrier", name: "A barrier worth fixing", line: "A rule, cost or process that is holding things back." },
+  { id: "first", name: "Something new", line: "A new product, method, or a first for the country." },
+  { id: "community", name: "Community impact", line: "What changed for a town, island, village or workplace." },
+  { id: "explainer", name: "Explaining a change", line: "A policy or market shift and what it means for people." },
+] as const;
+export type StoryIdeaId = (typeof STORY_IDEAS)[number]["id"];
 
 export interface OrganisationProfile {
   key: string;
   name: string;
-  formerly?: string;
+  /** Name in the local script, where the organisation uses one. */
+  localName?: string;
   country: string;
-  website: string;
+  /** Country name in the local language. */
+  countryLocal: string;
+  /** The language people are most likely to speak on camera. */
+  language: { code: string; name: string; local: string };
+  city: string;
+  website?: string;
   oneLine: string;
   /** Short "we already know" chips shown on the organisation card. */
   knownChips: string[];
@@ -54,193 +73,174 @@ export interface OrganisationProfile {
   people: Array<{ name: string; role: string; source: { label: string; url: string } }>;
   audienceGuess: string;
   outcomeGuess: string;
+  placeGuess: string;
+  /** How the profile fills in each kind of story. Suggestions only. */
+  ideaHints: Record<StoryIdeaId, string>;
   products: Product[];
 }
 
 const DEAL_HUB = { label: "RECAP Clean Energy Deal Hub", url: "https://clean-energy-deal-hub.vercel.app" };
-const SCE_SITE = { label: "smartcommercialenergy.com.au", url: "https://www.smartcommercialenergy.com.au" };
-const PV_NAURU = { label: "pv magazine Australia, 8 May 2026", url: "https://www.pv-magazine-australia.com/2026/05/08/smart-commercial-energy-plans-18-mw-solar-40-mwh-battery-solution-for-nauru/" };
-const AAP_NAURU = { label: "AAP, 8 May 2026", url: "https://australian.museum/aap/pacific-island-nation-charts-path-to-diesel-freedom/" };
-const PIT_NAURU = { label: "Pacific Island Times", url: "https://www.pacificislandtimes.com/post/nauru-flips-the-switch-on-new-6mw-solar-plant" };
-const ECM_SITE = { label: "ecmarine.au", url: "https://ecmarine.au/" };
-const CMFRI = { label: "CMFRI Marine Fisheries Census", url: "https://www.cmfri.org.in/marine-fisheries-census" };
-const TN_2016 = { label: "Marine Fisheries Census 2016: Tamil Nadu", url: "https://ruralindiaonline.org/mr/library/resource/marine-fisheries-census-2016-tamil-nadu/" };
+const MERCOM = { label: "Mercom, Stride Series B", url: "https://mercomcapital.com/solar-financing-platform-stride-raises-15m-series-b-funding/" };
+const TNGLOBAL = { label: "TNGlobal, 17 Sep 2026", url: "https://technode.global/2026/09/17/discover-vietnam-tech-vietnams-solar-push-needs-more-than-panels-stride-is-betting-on-finance/" };
+const DECREE58 = { label: "Duane Morris, 27 Aug 2025", url: "https://blogs.duanemorris.com/vietnam/2025/08/27/vietnam-decree-58-on-development-of-renewable-energy-power-mechanisms-and-policies-for-self-production-and-self-consumption-rooftop-solar-power-systems/" };
+const VOV = { label: "VOV, Decree 243/2026", url: "https://english.vov.vn/en/economy/vietnam-lifts-rooftop-solar-resale-cap-to-50-boosting-green-transition-post1333030.vov" };
+const BDNEWS = { label: "bdnews24, 25 Sep 2026", url: "https://bdnews24.com/economy/07p8x3loyd" };
+const CPD = { label: "CPD / The Daily Star, 21 Sep 2025", url: "https://cpd.org.bd/?p=52540" };
 
 export const ORGANISATIONS: OrganisationProfile[] = [
   {
-    key: "smart-commercial-energy",
-    name: "Smart Commercial Energy",
-    formerly: "Smart Commercial Solar",
-    country: "Australia",
-    website: "https://www.smartcommercialenergy.com.au",
-    oneLine: "Commercial solar, batteries and power purchase agreements, working across every Australian state and territory.",
-    knownChips: ["Founded 2012", "200 MW installed", "1,200 assets managed", "Nauru 18 MW solar + 40 MWh battery"],
+    key: "stride",
+    name: "Stride",
+    country: "Vietnam",
+    countryLocal: "Việt Nam",
+    language: { code: "vi", name: "Vietnamese", local: "Tiếng Việt" },
+    city: "Ho Chi Minh City",
+    website: "https://www.stride.vn",
+    oneLine: "Finances rooftop solar and batteries for Vietnamese homes and small businesses, so they pay a small amount up front and the rest over time.",
+    knownChips: ["Founded 2021", "Ho Chi Minh City", "75+ verified installers", "US$15M Series B"],
     facts: [
-      { text: "Founded in 2012 by Huon Hoogesteger.", source: SCE_SITE },
-      { text: "Reports 200 MW of capacity installed and 1,200 assets under management.", source: SCE_SITE },
-      { text: "Projects listed on its site include a 16.1 MW rollout across 100+ Bunnings sites and 6.3 MW across three Carlton & United Breweries sites under a 20-year PPA.", source: SCE_SITE },
-      { text: "Offers solar finance and power purchase agreements, so customers can pay for power rather than equipment.", source: SCE_SITE },
+      { text: "Founded in 2021 and based in Ho Chi Minh City; led by CEO Andrew Fairthorne.", source: TNGLOBAL },
+      { text: "An integrated platform combining financing, technology and quality assurance for rooftop solar and battery storage, for households and small and medium businesses.", source: MERCOM },
+      { text: "Works with more than 75 verified engineering, procurement and construction (EPC) partners nationwide.", source: MERCOM },
+      { text: "Raised a US$15 million Series B co-led by Lightrock and TRIREC; aims to help 200,000 more people benefit from clean energy by 2030.", source: MERCOM },
+      { text: "Named on Forbes Asia's 100 to Watch list for 2026.", source: TNGLOBAL },
     ],
-    recapLink: {
-      text: "Nauru Renewable Energy Transition: an MOU with Nauru Utilities Corporation, signed 7 May 2026 at the Smart Energy Conference in Sydney, for 18 MW of solar and a 40 MWh battery under a power purchase agreement, with no upfront capital from Nauru and an option for Nauru to own the system.",
-      source: DEAL_HUB,
-    },
+    recapLink: { text: "Vietnam Rooftop Solar Quality & Workforce Initiative (RECAP and Stride): raising quality standards for Vietnam's fast-growing rooftop solar market through installer training, accreditation and a quality assurance framework.", source: DEAL_HUB },
     context: {
-      heading: "Nauru",
+      heading: "Rooftop solar in Vietnam",
       facts: [
-        { text: "A 21 sq km island nation about 3,300 km north-east of Brisbane, 42 km south of the equator.", source: PV_NAURU },
-        { text: "Uses about 40 GWh of electricity a year, with a standing load around 2 MW and a 4.5 MW peak.", source: PV_NAURU },
-        { text: "Burns an estimated 7 to 8 million litres of imported diesel a year for power.", source: PV_NAURU },
-        { text: "About 13,000 people; the new system is expected to bring Nauru close to 100% renewable power.", source: AAP_NAURU },
-        { text: "A separate 6 MW solar plant was reported commissioned in December 2025.", source: PIT_NAURU },
+        { text: "Decree 58/2025 recognised self-consumption rooftop solar in the energy mix and let households and businesses sell up to 20% of their surplus to the grid.", source: DECREE58 },
+        { text: "Decree 243/2026/ND-CP (26 June 2026) raised the share of surplus that can be sold from 20% to 50% and moved applications to commune level.", source: VOV },
+        { text: "Ho Chi Minh City counted 6,241 self-generation rooftop systems with 472 MW of peak capacity, up by nearly 3,000 systems in three months.", source: VOV },
       ],
     },
-    people: [
-      { name: "Huon Hoogesteger", role: "Managing Director and CEO, Smart Commercial Energy", source: PV_NAURU },
-      { name: "Anthony Dimapilis", role: "CEO, Nauru Utilities Corporation", source: PV_NAURU },
-    ],
-    audienceGuess: "Pacific governments, utilities and investors weighing how to replace diesel power",
-    outcomeGuess: "See that a whole country can move off diesel without upfront capital, and ask how a PPA could work for them",
+    people: [{ name: "Andrew Fairthorne", role: "CEO, Stride", source: TNGLOBAL }],
+    audienceGuess: "Homeowners and small-business owners in Vietnam weighing up rooftop solar, and the installers who serve them",
+    outcomeGuess: "Understand how to get quality rooftop solar without a large upfront cost, and what to ask an installer",
+    placeGuess: "A home or small business in Ho Chi Minh City with a recently installed rooftop system",
+    ideaHints: {
+      milestone: "Stride has closed a US$15 million Series B to take rooftop solar and batteries to more Vietnamese homes and small businesses.",
+      customer: "A family or small-business owner in Ho Chi Minh City got rooftop solar through Stride, paying a small amount up front and the rest monthly.",
+      people: "Installers in Vietnam's fast-growing rooftop market are being trained and accredited, so every system is built to a known standard.",
+      partnership: "RECAP and Stride are working together on installer training, accreditation and a quality framework for rooftop solar in Vietnam.",
+      barrier: "Upfront cost keeps many Vietnamese households and small businesses from rooftop solar; Stride spreads the cost over time.",
+      first: "Stride pairs rooftop solar with battery storage for Vietnamese homes and small businesses, financed in one package.",
+      community: "Rooftop solar is spreading street by street in Ho Chi Minh City; what has changed for the households and shops that have it?",
+      explainer: "Vietnam now lets rooftop solar owners sell up to half their surplus to the grid. What does that mean for a household?",
+    },
     products: [
       {
-        id: "battery-storage",
-        name: "Battery Storage",
-        category: "Storage",
-        adds: "The 40 MWh battery is what lets solar run Nauru after dark.",
-        description: { text: "Battery storage systems, including the 40 MWh battery planned for Nauru.", source: PV_NAURU },
-        likely: true,
-        shots: [
-          { shotType: "infrastructure", whatToFilm: "The battery containers or cabinets, from a safe distance, with the site around them.", why: "Shows the battery that keeps the lights on after sunset." },
-          { shotType: "detail", whatToFilm: "Close-up of the battery system's display or state-of-charge reading.", why: "A precise picture to place over the words about storage." },
-        ],
-        storyGuess: "Smart Commercial Energy plans 18 MW of solar and a 40 MWh battery so Nauru can move off imported diesel.",
-        placeGuess: "Nauru's power station and the planned solar and battery site",
-      },
-      {
-        id: "commercial-solar",
-        name: "Commercial Solar",
-        category: "Solar",
-        adds: "The 18 MW of panels that replace most of the diesel.",
-        description: { text: "Commercial and utility solar systems; 200 MW installed to date.", source: SCE_SITE },
-        likely: true,
-        shots: [
-          { shotType: "wide-establishing", whatToFilm: "A wide shot of rows of solar panels with the island or site behind them.", why: "Establishes the scale of the solar." },
-          { shotType: "activity", whatToFilm: "Installers fixing a panel or checking a string, filmed from the ground.", why: "Shows the local work and jobs behind the project." },
-        ],
-        storyGuess: "Smart Commercial Energy is building solar to replace diesel generation in Nauru.",
-        placeGuess: "A solar site in Nauru, or a comparable Smart Commercial Energy installation in Australia",
-      },
-      {
-        id: "ppa",
-        name: "Power Purchase Agreements",
+        id: "solar-finance",
+        name: "Rooftop solar on finance",
         category: "Finance",
-        adds: "How Nauru gets the system with no upfront capital.",
-        description: { text: "PPAs and solar finance: the customer buys power, not equipment.", source: SCE_SITE },
-        likely: false,
-        shots: [{ shotType: "document-graphic", whatToFilm: "A simple on-screen graphic of how the PPA works: who pays, who owns, when ownership passes.", why: "Explains the finance in seconds." }],
-        storyGuess: "A power purchase agreement lets Nauru switch to solar and batteries without paying upfront.",
-        placeGuess: "An office or signing venue, plus the project site",
+        adds: "How a household pays a little up front and the rest over time.",
+        description: { text: "Customers pay a small amount up front and the rest over time.", source: TNGLOBAL },
+        shots: [{ shotType: "activity", whatToFilm: "The customer and a Stride adviser going through the monthly plan at the kitchen table or shop counter.", why: "Makes the finance model concrete without showing private figures." }],
+        placeGuess: "A customer's home or shop",
       },
       {
-        id: "micro-grids",
-        name: "Micro-Grids",
-        category: "Grid",
-        adds: "How solar, batteries and the existing generators work as one island grid.",
-        description: { text: "Micro-grid systems combining generation, storage and control.", source: SCE_SITE },
-        likely: false,
-        shots: [{ shotType: "detail", whatToFilm: "The control room screen showing solar, battery and diesel output together.", why: "Makes the grid visible." }],
-        storyGuess: "A micro-grid lets an island run on solar and batteries, with diesel only as backup.",
-        placeGuess: "Nauru Utilities Corporation's control room",
+        id: "battery",
+        name: "Battery storage",
+        category: "Storage",
+        adds: "Keeping solar power for the evening and for outages.",
+        description: { text: "Rooftop solar can be paired with battery storage.", source: MERCOM },
+        shots: [{ shotType: "detail", whatToFilm: "Close-up of the battery unit and its display, showing charge level.", why: "Shows what the battery is and that it is working." }],
+        placeGuess: "Where the battery is installed, filmed from a safe place",
       },
       {
-        id: "ev-chargers",
-        name: "EV Chargers",
-        category: "Transport",
-        adds: "Charging for electric vehicles from the same solar.",
-        description: { text: "EV charging installations for commercial sites.", source: SCE_SITE },
-        likely: false,
-        shots: [{ shotType: "detail", whatToFilm: "A vehicle plugged in at a charger, with the charger's display in shot.", why: "Shows solar power being used for transport." }],
-        storyGuess: "Smart Commercial Energy installs EV chargers powered by commercial solar.",
-        placeGuess: "A commercial site with chargers",
+        id: "installer-qa",
+        name: "Installer quality assurance",
+        category: "Quality",
+        adds: "The checks and training behind every installation.",
+        description: { text: "Quality assurance is part of the platform, with a network of verified installers.", source: MERCOM },
+        shots: [
+          { shotType: "activity", whatToFilm: "An installer working through a checklist on a finished system, filmed from the ground or a safe roof access.", why: "Shows quality is checked, not assumed." },
+          { shotType: "detail", whatToFilm: "Hands checking a connection or label on the inverter.", why: "A precise shot to place over words about standards." },
+        ],
+        placeGuess: "A rooftop installation with safe access, or an installer training session",
       },
     ],
   },
   {
-    key: "ec-marine",
-    name: "EC Marine",
-    formerly: "EClass Outboards",
-    country: "Australia",
-    website: "https://ecmarine.au",
-    oneLine: "Electric outboard motors, repower kits and electric hulls, designed, built and tested in Kiama, NSW.",
-    knownChips: ["Kiama, NSW", "Building since 2015", "8 to 60 HP equivalents", "Australia–India electric marine partnership"],
+    key: "spd-energy",
+    name: "SPD Energy",
+    country: "Bangladesh",
+    countryLocal: "বাংলাদেশ",
+    language: { code: "bn", name: "Bangla", local: "বাংলা" },
+    city: "Dhaka",
+    oneLine: "Partner in a Bangladesh renewable energy programme spanning utility-scale solar, factory rooftops, solar irrigation and local manufacturing.",
+    knownChips: ["500 MW utility-scale solar", "150 MW rooftop solar", "Solar irrigation", "US$652M est. value"],
     facts: [
-      { text: "Describes itself as Australia's only commercial electric-outboard manufacturer; every outboard is designed, fabricated, assembled and tested in Kiama, NSW.", source: ECM_SITE },
-      { text: "Building and testing in Kiama since 2015.", source: ECM_SITE },
-      { text: "Customers include marina tenders, hire fleets, dive and tourism operators, councils, mining and aquaculture.", source: ECM_SITE },
-      { text: "Banksia Technical Innovation finalist 2025; a member of the Smart Energy Council.", source: ECM_SITE },
+      { text: "Named with Eclipse Engineering in the Bangladesh Integrated Renewable Energy Partnership.", source: DEAL_HUB },
+      { text: "The partnership covers 500 MW of utility-scale solar, 150 MW of commercial and industrial rooftop solar, solar irrigation for agriculture and local manufacturing of rooftop solar components.", source: DEAL_HUB },
+      { text: "Estimated project value: US$652 million.", source: DEAL_HUB },
     ],
-    recapLink: {
-      text: "Australia–India Electric Marine Partnership: a four-party agreement between EClass Outboards, the National Solar Energy Federation of India, RECAP and the Smart Energy Council, supported by Austrade, to replace small petrol outboard motors with electric ones in India and the wider Asia-Pacific.",
-      source: DEAL_HUB,
-    },
+    recapLink: { text: "Bangladesh Integrated Renewable Energy Partnership: 500 MW of utility-scale solar, 150 MW of commercial and industrial rooftop solar, solar irrigation for agriculture and local manufacturing of rooftop solar components.", source: DEAL_HUB },
     context: {
-      heading: "India's small-boat fishing coast",
+      heading: "Solar in Bangladesh",
       facts: [
-        { text: "India's 2010 marine fisheries census counted 3,288 marine fishing villages and 864,550 fishing households.", source: CMFRI },
-        { text: "In Tamil Nadu alone, the 2016 census counted 795,708 fisherfolk; 71% of motorised fishing craft there used outboard motors.", source: TN_2016 },
+        { text: "Daily gas demand is around 3,800 million cubic feet against supplies of 2,600 to 2,700 million, which is pushing factories towards rooftop solar.", source: BDNEWS },
+        { text: "SREDA lists 5,028 net-metered solar systems totalling 338.06 MWp; the official rooftop total is 433.35 MWp. The national strategy targets 5,500 MW of rooftop and 4,500 MW of ground-mounted solar by 2030.", source: BDNEWS },
+        { text: "In a study of 661 garment factories, 65% of those without renewables named high upfront cost as the main obstacle.", source: BDNEWS },
+        { text: "IDCOL estimates 4,000 MWp of rooftop potential on garment, textile and other industrial buildings; grid power costs factories Tk 10 to 12 per kWh, rooftop solar about half that.", source: CPD },
       ],
     },
     people: [],
-    audienceGuess: "Fishing cooperatives, boat operators and state fisheries agencies in India, and investors in clean marine transport",
-    outcomeGuess: "See what an electric outboard does on a working boat, and ask about a trial",
+    audienceGuess: "Factory owners, farmers' groups and investors in Bangladesh, and the officials who set energy policy",
+    outcomeGuess: "See that solar can cut costs and gas dependence in Bangladesh, and know who to talk to about it",
+    placeGuess: "A garment factory rooftop near Dhaka, or a solar irrigation site in a farming district",
+    ideaHints: {
+      milestone: "A partnership with SPD Energy plans 500 MW of utility-scale solar and 150 MW of factory rooftop solar in Bangladesh.",
+      customer: "A factory owner in Bangladesh facing gas shortages and grid costs of Tk 10 to 12 per kWh looks at rooftop solar at about half the price.",
+      people: "Local manufacturing of rooftop solar components in Bangladesh could bring new skilled jobs. Who will do the work?",
+      partnership: "SPD Energy and Eclipse Engineering are partners in a Bangladesh programme covering solar farms, factory rooftops, irrigation and local manufacturing.",
+      barrier: "Upfront cost is the main reason most Bangladeshi garment factories haven't installed solar. What would change that?",
+      first: "Rooftop solar components made in Bangladesh, rather than imported, as part of a national-scale solar programme.",
+      community: "Solar irrigation pumps could change the season for farmers in rural Bangladesh. What does it mean for one village?",
+      explainer: "Bangladesh is short of gas and aiming for 10,000 MW of solar by 2030. What does that mean for factories and farms?",
+    },
     products: [
       {
-        id: "eclass-outboards",
-        name: "EClass electric outboards",
-        category: "Propulsion",
-        adds: "The motor that replaces a petrol outboard: the heart of the story.",
-        description: { text: "Electric outboards rated against the petrol motors they replace: 8, 15, 20, 30, 40 and 60 HP equivalents (5 to 20 kW).", source: ECM_SITE },
-        likely: true,
+        id: "utility-solar",
+        name: "Utility-scale solar",
+        category: "Generation",
+        adds: "The scale of the programme: solar farms feeding the grid.",
+        description: { text: "500 MW of utility-scale solar.", source: DEAL_HUB },
+        shots: [{ shotType: "wide-establishing", whatToFilm: "A wide shot of the solar site or proposed land, with the landscape around it.", why: "Shows the scale of the project." }],
+        placeGuess: "A solar farm site, filmed from the perimeter",
+      },
+      {
+        id: "rooftop-ci",
+        name: "Factory rooftop solar",
+        category: "Commercial and industrial",
+        adds: "What solar means for a factory facing gas shortages.",
+        description: { text: "150 MW of commercial and industrial rooftop solar.", source: DEAL_HUB },
         shots: [
-          { shotType: "activity", whatToFilm: "A working boat leaving the shore under electric power, filmed from the beach or jetty.", why: "Shows the motor doing real work, quietly." },
-          { shotType: "detail", whatToFilm: "Close-up of the electric outboard on the transom: the tiller, the display, a hand on the throttle.", why: "Lets viewers see what the motor is." },
-          { shotType: "natural-sound", whatToFilm: "Ten seconds of the boat running, with nobody talking.", why: "The quiet is the point: let viewers hear it." },
+          { shotType: "infrastructure", whatToFilm: "Panels across a factory roof, filmed from a safe access point, with the factory below.", why: "Connects the panels to the work they power." },
+          { shotType: "activity", whatToFilm: "The factory floor at work, machines running.", why: "Shows what the power is for." },
         ],
-        storyGuess: "EC Marine's electric outboards are replacing small petrol motors on working boats.",
-        placeGuess: "A fishing harbour or boat ramp, with a boat fitted with an EClass outboard",
+        placeGuess: "A garment or textile factory near Dhaka",
       },
       {
-        id: "repower-kits",
-        name: "RePower kits",
-        category: "Conversion",
-        adds: "Converting an existing petrol outboard rather than buying new.",
-        description: { text: "Kits that convert an existing petrol outboard to electric, reusing its casing.", source: ECM_SITE },
-        likely: true,
-        shots: [{ shotType: "activity", whatToFilm: "A technician fitting a RePower kit to an old outboard casing in the workshop.", why: "Shows the conversion is practical for boats already in use." }],
-        storyGuess: "RePower kits let boat owners convert the petrol outboard they already have to electric.",
-        placeGuess: "EC Marine's workshop in Kiama, or a partner's workshop",
+        id: "solar-irrigation",
+        name: "Solar irrigation",
+        category: "Agriculture",
+        adds: "Pumping water for crops without diesel.",
+        description: { text: "Solar irrigation for agriculture.", source: DEAL_HUB },
+        shots: [
+          { shotType: "activity", whatToFilm: "Water flowing from a solar pump into a field channel, with a farmer nearby.", why: "Shows the benefit in one picture." },
+          { shotType: "natural-sound", whatToFilm: "Ten seconds of water running into the field, nobody talking.", why: "The quiet of a pump without a diesel engine." },
+        ],
+        placeGuess: "A rice-growing district with a solar irrigation pump",
       },
       {
-        id: "electric-hulls",
-        name: "Electric hulls",
-        category: "Boats",
-        adds: "Lightweight boats built for electric power, 3 to 6 m.",
-        description: { text: "Lightweight electric boat hulls from 3.0 to 6.0 m.", source: ECM_SITE },
-        likely: false,
-        shots: [{ shotType: "wide-establishing", whatToFilm: "A wide shot of an electric hull on the water with the coastline behind.", why: "Establishes the boat and the place." }],
-        storyGuess: "EC Marine builds lightweight hulls designed for electric propulsion.",
-        placeGuess: "A harbour or calm bay",
-      },
-      {
-        id: "custom-builds",
-        name: "Custom builds",
-        category: "Engineering",
-        adds: "Motors designed around a particular boat and route.",
-        description: { text: "Outboards designed around a specific boat's transom, thrust and range targets.", source: ECM_SITE },
-        likely: false,
-        shots: [{ shotType: "detail", whatToFilm: "An engineer measuring a boat's transom or reviewing a drawing.", why: "Shows the engineering behind a custom build." }],
-        storyGuess: "EC Marine designs electric propulsion around each operator's boat and route.",
-        placeGuess: "EC Marine's workshop in Kiama",
+        id: "local-manufacturing",
+        name: "Local manufacturing",
+        category: "Industry",
+        adds: "Making rooftop solar components in Bangladesh.",
+        description: { text: "Local manufacturing of rooftop solar components.", source: DEAL_HUB },
+        shots: [{ shotType: "detail", whatToFilm: "Hands assembling or testing a component on the production line.", why: "Shows skills and jobs, not just hardware." }],
+        placeGuess: "A component workshop or factory floor",
       },
     ],
   },

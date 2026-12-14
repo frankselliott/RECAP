@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { socialCopy, writtenStory, type WriteupInput } from "../src/writeups.js";
+import { mediaRelease, socialCopy, writtenStory, type WriteupInput } from "../src/writeups.js";
 
 const input: WriteupInput = {
   title: "Illustrative: what did the bank ask for?",
@@ -39,5 +39,16 @@ describe("written story and social copy", () => {
   it("flags a missing speaker name instead of inventing one", () => {
     const md = writtenStory({ ...input, lines: [{ text: "We collected our bills first.", purpose: "practical-advice" }] });
     expect(md).toContain("The speaker (name to be added) said:");
+  });
+});
+
+describe("media release", () => {
+  it("quotes verbatim, leaves date, city and contact for a person, and invents no figures", () => {
+    const md = mediaRelease(input);
+    expect(md).toContain("“My advice to other businesses is to collect your bills before the first meeting with the bank.”");
+    expect(md).toContain("[City], [date]");
+    expect(md).toContain("[Name, role, phone, email]");
+    expect(md).toContain("not for distribution");
+    expect(md).not.toMatch(/\d+ ?%|\$\d/);
   });
 });

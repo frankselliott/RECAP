@@ -99,6 +99,9 @@ export async function loadReviewState(sb: SupabaseClient, storyId: string, rende
  */
 export async function recordDecision(sb: SupabaseClient, p: { storyId: string; renderId: string; stage: Stage; decision: Decision; note?: string; actor: Actor }): Promise<RuleResult & { status?: string }> {
   const state = await loadReviewState(sb, p.storyId, p.renderId);
+  // A revision (or a re-cut) is on its way: decisions wait for the version they would apply to.
+  const { data: pending } = await sb.from("jobs").select("id").eq("story_id", p.storyId).in("kind", ["revise", "first-cut"]).in("status", ["queued", "running"]).limit(1);
+  if (pending?.length) return { ok: false, reason: "A new version is being made. Review that one when it's ready." };
   const rule = decideRule(state, p.stage, p.decision, p.actor);
   if (!rule.ok) return rule;
   if (p.decision === "changes-requested" && !p.note?.trim()) return { ok: false, reason: "Please say what needs to change." };

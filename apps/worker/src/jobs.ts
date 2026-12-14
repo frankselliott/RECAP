@@ -6,9 +6,12 @@ import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { assessReadiness, socialCopyMarkdown, suggestClassification, writtenStory, type ShotTypeId } from "@studio/core";
+import { assessReadiness, mediaRelease, socialCopyMarkdown, suggestClassification, writtenStory, type ShotTypeId } from "@studio/core";
 import {
+  AnthropicFitChecker,
   AnthropicPlanner,
+  RuleBasedFitChecker,
+  type FitChecker,
   BrandProfileSchema,
   RuleBasedPlanner,
   FallbackPlanner,
@@ -91,12 +94,18 @@ function plannerFromEnv(): Planner {
   return has && e.PLANNER !== "rule-based" ? new FallbackPlanner(new AnthropicPlanner(), new RuleBasedPlanner(), (m) => console.warn(`[worker] ${m}`)) : new RuleBasedPlanner();
 }
 
-export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { id: string; story_id: string; payload: { mediaVersion: string } }) {
+function fitCheckerFromEnv(): FitChecker {
+  const e = process.env;
+  const has = !!(e.ANTHROPIC_API_KEY || e.ANTHROPIC_AUTH_TOKEN || (e.ANTHROPIC_FEDERATION_RULE_ID && e.ANTHROPIC_ORGANIZATION_ID));
+  return has && e.PLANNER !== "rule-based" ? new AnthropicFitChecker() : new RuleBasedFitChecker();
+}
+
+export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { id: string; story_id: string; payload: { mediaVersion: string; allowMismatch?: boolean } }) {
   const r = await assessReadiness(sb, job.story_id);
   if (r.pendingChecks > 0) throw new RetryLater(10, `${r.pendingChecks} file(s) still being checked`);
-  const { data: story } = await sb.from("stories").select("id, association_id, title, format, request, illustrative, associations(cta_headline, cta_action)").eq("id", job.story_id).single();
+  const { data: story } = await sb.from("stories").select("id, association_id, title, format, request, illustrative, associations(name, cta_headline, cta_action)").eq("id", job.story_id).single();
   if (!story) throw new Error("story missing");
-  const assocCta = story.associations as unknown as { cta_headline?: string | null; cta_action?: string | null } | null;
+  const assocCta = story.associations as unknown as { name?: string; cta_headline?: string | null; cta_action?: string | null } | null;
   const cta = assocCta?.cta_headline ? { title: assocCta.cta_headline, ...(assocCta.cta_action ? { subtitle: assocCta.cta_action } : {}) } : undefined;
   const { data: brandRow } = await sb.from("brand_profiles").select("profile, version").eq("association_id", story.association_id).not("confirmed_at", "is", null).order("version", { ascending: false }).limit(1).maybeSingle();
   const brand = brandRow ? BrandProfileSchema.parse(brandRow.profile) : { ...cfg.fallbackBrand, associationId: story.association_id };
@@ -121,7 +130,7 @@ export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { 
       illustrative: !!story.illustrative,
     });
   }
-  const req = story.request as { whatIsHappening: string; audience: string; desiredOutcome: string; knownFacts?: string; sensitivities?: string; language?: string };
+  const req = story.request as { whatIsHappening: string; audience: string; desiredOutcome: string; knownFacts?: string; sensitivities?: string; language?: string; products?: Array<{ name: string }> };
   const report = await runFirstCut({
     story: { storyId: `s-${story.id.slice(0, 8)}`, associationId: story.association_id, title: story.title, format: story.format as FormatId, whatIsHappening: req.whatIsHappening, audience: req.audience, desiredOutcome: req.desiredOutcome, ...(req.knownFacts ? { knownFacts: req.knownFacts } : {}), ...(req.sensitivities ? { sensitivities: req.sensitivities } : {}), ...(req.language ? { language: req.language } : {}), ...(cta ? { callToAction: cta } : {}) },
     brand,
@@ -130,6 +139,7 @@ export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { 
     workDir: join(cfg.workDir, "renders", job.id),
     transcriber: transcriberFromEnv(),
     planner: plannerFromEnv(),
+    fit: { checker: fitCheckerFromEnv(), ...(assocCta?.name ? { organisation: assocCta.name.replace(/\s*\((fictional|illustrative)\)$/i, "") } : {}), ...(req.products?.length ? { featuring: req.products.map((p) => p.name) } : {}), override: !!job.payload.allowMismatch },
     ...(story.illustrative ? { disclosure: "Illustrative demonstration" } : {}),
   });
 
@@ -229,7 +239,10 @@ export async function packageJob(sb: SupabaseClient, cfg: WorkerConfig, job: { i
     canvaLines.push(canva.status === "unavailable" ? "No Canva social cards in this package: Canva isn't connected. Use the thumbnail and the films." : canva.status === "needs-visual-review" ? "No Canva social cards in this package: nobody has checked them yet. Use the thumbnail and the films." : "No Canva social cards in this package: they couldn't be made or didn't pass the checks. Use the thumbnail and the films.");
   }
   const edl = JSON.parse(await readFile(await fetchObject(sb, cfg, report.files["edl.json"]!), "utf8")) as { tracks: { dialogue: Array<{ transcript: string; timelineStart: number; assetId: string; editorialPurpose: string }> }; graphics: Array<{ kind: string; primaryText?: string; secondaryText?: string }> };
-  const speakers = [...new Map(edl.graphics.filter((g) => g.kind === "lower-third" && g.primaryText).map((g) => [g.primaryText!, g.secondaryText])).entries()];
+  // Credits come from the media records (the names agreed with the speakers), not only from the film's captions.
+  const { data: named } = await sb.from("media").select("speaker_name, speaker_role").eq("story_id", story.id).eq("role", "interview").neq("status", "replaced");
+  const fromMedia = (named ?? []).filter((m) => m.speaker_name && m.speaker_name !== "Speaker").map((m) => [m.speaker_name as string, (m.speaker_role as string | null) ?? undefined] as [string, string | undefined]);
+  const speakers = fromMedia.length ? [...new Map(fromMedia).entries()] : [...new Map(edl.graphics.filter((g) => g.kind === "lower-third" && g.primaryText).map((g) => [g.primaryText!, g.secondaryText])).entries()];
   const summary = (brief?.content as { summary?: string } | undefined)?.summary ?? "";
   const md = [
     `# ${story.title}`,
@@ -248,7 +261,7 @@ export async function packageJob(sb: SupabaseClient, cfg: WorkerConfig, job: { i
     "",
     "## Credits",
     ...speakers.map(([n, r]) => (n === "Speaker" ? "- Speaker name not provided: add it before posting." : `- ${n}${r ? `, ${r}` : ""}`)),
-    ...(links ?? []).map((l) => `- Filmed by: ${l.label ?? "Contributor"}`),
+    ...[...new Set((links ?? []).filter((l) => l.submitted_at).map((l) => l.label ?? "Contributor"))].map((l) => `- Filmed by: ${l}`),
     "",
     ...(canvaLines.length ? ["## Social cards", ...canvaLines, ""] : []),
     "## Before posting",
@@ -276,8 +289,15 @@ export async function packageJob(sb: SupabaseClient, cfg: WorkerConfig, job: { i
     illustrative: !!story.illustrative,
     ...(impact?.confirmedBy ? { confirmedImpact: impact } : {}),
   };
-  await writeFile(join(root, "written-story.md"), writtenStory(writeup));
-  await writeFile(join(root, "social-copy.md"), socialCopyMarkdown(writeup));
+  // Only the outputs the commissioner asked for; older stories without a choice get all of them.
+  const wanted = new Set<string>((story.request as { outputs?: string[] } | null)?.outputs ?? ["video", "social", "article", "release"]);
+  const written: string[] = [];
+  if (wanted.has("article")) written.push("written-story.md");
+  if (wanted.has("social")) written.push("social-copy.md");
+  if (wanted.has("release")) written.push("media-release.md");
+  if (wanted.has("article")) await writeFile(join(root, "written-story.md"), writtenStory(writeup));
+  if (wanted.has("social")) await writeFile(join(root, "social-copy.md"), socialCopyMarkdown(writeup));
+  if (wanted.has("release")) await writeFile(join(root, "media-release.md"), mediaRelease(writeup));
   const record = {
     story: { id: story.id, title: story.title, association: assocName, illustrative: story.illustrative },
     render: { id: render.id, version: render.version, method: render.method },
@@ -286,7 +306,7 @@ export async function packageJob(sb: SupabaseClient, cfg: WorkerConfig, job: { i
     approvals: approvals ?? [],
     factChecks: checks ?? [],
     contributorConsent: (links ?? []).map((l) => ({ label: l.label, consentAt: l.processing_consent_at, submittedAt: l.submitted_at })),
-    files: [...included, "story.md", "written-story.md", "social-copy.md"],
+    files: [...included, "story.md", ...written],
     canva: canva ? { status: canva.status, designId: canva.design_id, confirmedAt: canva.confirmed_at } : null,
     builtAt: new Date().toISOString(),
   };

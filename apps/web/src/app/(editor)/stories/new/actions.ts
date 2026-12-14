@@ -1,7 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { findOrganisation, knownFactsFor, StoryRequestSchema } from "@studio/core";
+import { findOrganisation, knownFactsFor, OUTPUTS, STORY_IDEAS, StoryRequestSchema } from "@studio/core";
 import { briefGenerator } from "@/lib/briefgen";
 import { actorFor } from "@/lib/review";
 import { adminClient } from "@/lib/supabase/admin";
@@ -9,8 +9,12 @@ import { requireUser } from "@/lib/supabase/server";
 
 const Flow = z.object({
   idempotencyKey: z.string().regex(/^[0-9a-f-]{36}$/),
+  role: z.enum(["recap", "member"]),
   organisation: z.string().min(1),
-  products: z.array(z.string()).min(1).max(6),
+  outputs: z.array(z.enum(OUTPUTS)).min(1).max(4),
+  idea: z.string().min(1),
+  products: z.array(z.string()).max(6),
+  interviewLanguage: z.string().regex(/^[a-z]{2,3}$/),
   capture: z.enum(["guided-phone", "film-crew"]),
   answers: z.object({
     story: z.string().trim().min(10).max(2000),
@@ -24,9 +28,9 @@ const Flow = z.object({
 });
 
 /**
- * The organisation-first flow: organisation, products, filming method, answers.
- * The organisation's public profile fills the known facts and the product shots,
- * so the brief starts from what is already known instead of a blank form.
+ * The new-story flow: who you are acting as, organisation, outputs, a broad kind of story,
+ * anything to feature, filming method and language, answers. The organisation's public
+ * profile fills the known facts and suggested answers only after the story type is chosen.
  */
 export async function createFromFlow(form: FormData) {
   const { sb, user } = await requireUser();
@@ -44,7 +48,9 @@ export async function createFromFlow(form: FormData) {
   const org = findOrganisation(f.organisation);
   if (!org) redirect("/stories/new?error=" + encodeURIComponent("That organisation isn't in Story Studio yet."));
   const products = org.products.filter((p) => f.products.includes(p.id));
-  if (!products.length) redirect("/stories/new?error=" + encodeURIComponent("Pick at least one product."));
+  const idea = STORY_IDEAS.find((x) => x.id === f.idea);
+  if (!idea) redirect("/stories/new?error=" + encodeURIComponent("Pick the kind of story."));
+  const interviewLanguage = [org.language.code, "en"].includes(f.interviewLanguage) ? f.interviewLanguage : org.language.code;
 
   const existing = async () => (await sb.from("stories").select("id").eq("created_by", user.id).eq("idempotency_key", f.idempotencyKey).maybeSingle()).data;
   const before = await existing();
@@ -55,7 +61,7 @@ export async function createFromFlow(form: FormData) {
   const admin = adminClient();
   let { data: assoc } = await admin.from("associations").select("id, name, production_notes, default_currency").eq("slug", org.key).maybeSingle();
   if (!assoc) {
-    const made = await admin.from("associations").insert({ slug: org.key, name: org.name, country: org.country, website: org.website.replace(/^https?:\/\//, ""), illustrative: true }).select("id, name, production_notes, default_currency").single();
+    const made = await admin.from("associations").insert({ slug: org.key, name: org.name, country: org.country, website: org.website?.replace(/^https?:\/\//, "") ?? null, illustrative: true }).select("id, name, production_notes, default_currency").single();
     assoc = made.data ?? (await admin.from("associations").select("id, name, production_notes, default_currency").eq("slug", org.key).single()).data;
   }
   if (!assoc) redirect("/stories/new?error=" + encodeURIComponent("Couldn't set up the organisation. Try again."));
@@ -66,7 +72,9 @@ export async function createFromFlow(form: FormData) {
     associationId: assoc.id,
     associationName: assoc.name,
     format: "member-story",
-    entryPoint: "recap-identified",
+    // Acting as a member is a demonstration of the member's side: the story is recorded as
+    // member-proposed, and a RECAP editor still approves the brief before anyone films.
+    entryPoint: f.role === "member" ? "association-proposed" : "recap-identified",
     captureMethod: f.capture,
     whatIsHappening: what,
     audience: a.audience,
@@ -76,11 +84,14 @@ export async function createFromFlow(form: FormData) {
     interviewSubjects: a.speaker || undefined,
     sensitivities: a.sensitivities || undefined,
     associationNotes: assoc.production_notes ?? undefined,
-    products: products.map((p) => ({ name: p.name, shots: p.shots })),
+    ...(products.length ? { products: products.map((p) => ({ name: p.name, shots: p.shots })) } : {}),
+    outputs: f.outputs,
+    storyIdea: idea.name,
+    interviewLanguage,
   });
   if (!parsed.success) redirect("/stories/new?error=" + encodeURIComponent("Some answers are too short or too long. Check them and try again."));
   const req = parsed.data;
-  const title = `${org.name}: ${products.map((p) => p.name).join(" and ")}`.slice(0, 120);
+  const title = `${org.name}: ${idea.name.replace(/^An? /, "")}${products.length ? `, ${products.map((p) => p.name).join(" and ")}` : ""}`.replace(/: (\w)/, (_, c: string) => `: ${c.toUpperCase()}`).slice(0, 120);
   const { data: story, error } = await sb
     .from("stories")
     .insert({ association_id: assoc.id, title, format: req.format, entry_point: req.entryPoint, capture_method: req.captureMethod, request: req, due_date: req.targetDate, priority: "supporting", illustrative: true, created_by: user.id, idempotency_key: f.idempotencyKey, currency: assoc.default_currency, next_action: "Review and approve the brief" })

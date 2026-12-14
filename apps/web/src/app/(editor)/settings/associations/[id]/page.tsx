@@ -141,14 +141,14 @@ export default async function AssociationSettings({ params, searchParams }: { pa
           <label className="block text-sm font-medium">Default currency<input name="default_currency" required pattern="[A-Za-z]{3}" maxLength={3} defaultValue={a.default_currency ?? "AUD"} className={`${field} uppercase`} />
             <span className="mt-1 block text-xs font-normal text-ink-soft">Three-letter code. New stories start with it; each story can change it.</span></label>
           <label className="block text-sm font-medium sm:col-span-2">Reviewer emails<textarea name="reviewer_emails" rows={2} defaultValue={(a.reviewer_emails ?? []).join("\n")} className={field} />
-            <span className="mt-1 block text-xs font-normal text-ink-soft">One per line. The people to contact when a first cut is ready for the association's own review. To approve in the app they also need a reviewer account (below).</span></label>
+            <span className="mt-1 block text-xs font-normal text-ink-soft">One per line. The people to contact when a first cut is ready for the association's own review. When a film is ready, the review page offers to email them and record their answer.</span></label>
           <label className="block text-sm font-medium sm:col-span-2">Production notes<textarea name="production_notes" rows={3} defaultValue={a.production_notes ?? ""} className={field} />
             <span className="mt-1 block text-xs font-normal text-ink-soft">Approved notes that every new brief for this association takes into account.</span></label>
         </fieldset>
         {canEdit && <SubmitButton pending="Saving…" className="mt-4 rounded bg-ink px-4 py-2 text-sm font-medium text-white">Save details</SubmitButton>}
         {canEdit && (
           <p className="mt-4 text-sm text-ink-soft">
-            Reviewer accounts: {reviewerAccounts.length ? reviewerAccounts.join(", ") : "none yet"}. Accounts are added by an administrator, not from this page.
+            Reviewer accounts: {reviewerAccounts.length ? reviewerAccounts.join(", ") : "none yet"}. {reviewerAccounts.length ? "They sign off in the app." : "Without one, sign-off still works: when a film is ready, the review page lets you email the reviewer emails above and record their answer, marked as recorded on their behalf."}
           </p>
         )}
       </form>

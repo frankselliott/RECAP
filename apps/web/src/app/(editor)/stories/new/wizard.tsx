@@ -3,15 +3,21 @@ import { useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
 import type { OrganisationProfile, Sourced } from "@studio/core";
 
+type Idea = { id: string; name: string; line: string };
+type OutputOpt = { id: string; name: string; delivers: string };
+type Role = "recap" | "member";
+
 type Capture = "guided-phone" | "film-crew";
 type Answers = { story: string; audience: string; outcome: string; speaker: string; place: string; due: string; sensitivities: string };
 type QKey = keyof Answers;
 
-const STEPS = ["Organisation", "Products", "Filming", "Questions", "Check"] as const;
+const STEPS = ["You are", "Organisation", "Create", "Story", "Filming", "Questions", "Check"] as const;
+const Q = 5;
+const CHECK = 6;
 
 const QUESTIONS: Array<{ key: QKey; q: string; hint: string; required: boolean; multiline?: boolean; type?: "date" }> = [
   { key: "story", q: "What's the story, in a sentence?", hint: "What is happening, and why now.", required: true, multiline: true },
-  { key: "audience", q: "Who needs to see it?", hint: "The people this film is for.", required: true },
+  { key: "audience", q: "Who needs to see it?", hint: "The people this story is for.", required: true },
   { key: "outcome", q: "What should they do or understand afterwards?", hint: "One clear takeaway or action.", required: true },
   { key: "speaker", q: "Who will speak on camera?", hint: "Name and role. They must agree before filming.", required: false },
   { key: "place", q: "Where will it be filmed?", hint: "The site the camera needs to see.", required: false },
@@ -57,55 +63,78 @@ function CreateButton({ disabled }: { disabled: boolean }) {
   );
 }
 
-export function NewStoryFlow({ orgs, action, idempotencyKey, error }: { orgs: OrganisationProfile[]; action: (f: FormData) => void | Promise<void>; idempotencyKey: string; error?: string }) {
+const H1 = "text-3xl font-bold tracking-tight";
+const LEAD = "mt-2 max-w-[38rem] text-ink-soft";
+const choice = (on: boolean) => `border bg-card p-5 text-left ${on ? "border-green-500 outline outline-2 outline-green-500" : "border-line hover:border-ink"}`;
+
+export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempotencyKey, error }: { orgs: OrganisationProfile[]; ideas: Idea[]; outputs: OutputOpt[]; action: (f: FormData) => void | Promise<void>; idempotencyKey: string; error?: string }) {
   const [step, setStep] = useState(0);
+  const [role, setRole] = useState<Role | null>(null);
   const [orgKey, setOrgKey] = useState<string | null>(null);
+  const [outputs, setOutputs] = useState<string[]>(["video"]);
+  const [idea, setIdea] = useState<string | null>(null);
   const [products, setProducts] = useState<string[]>([]);
   const [capture, setCapture] = useState<Capture | null>(null);
+  const [lang, setLang] = useState<string>("");
   const [q, setQ] = useState(0);
   const [answers, setAnswers] = useState<Answers | null>(null);
   const [touched, setTouched] = useState<Set<QKey>>(new Set());
   const org = orgs.find((o) => o.key === orgKey) ?? null;
   const picked = org ? org.products.filter((p) => products.includes(p.id)) : [];
+  const ideaObj = ideas.find((x) => x.id === idea) ?? null;
+  const member = role === "member";
 
+  // The profile informs the story only after the person has chosen what kind of story it is.
   const guesses = useMemo<Answers | null>(() => {
-    if (!org) return null;
-    const first = picked[0];
+    if (!org || !idea) return null;
     const speaker = org.people[0] ? `${org.people[0].name}, ${org.people[0].role}` : "";
-    return { story: first?.storyGuess ?? "", audience: org.audienceGuess, outcome: org.outcomeGuess, speaker, place: first?.placeGuess ?? "", due: inDays(21), sensitivities: "" };
-  }, [org, picked]);
+    const hint = (org.ideaHints as Record<string, string>)[idea] ?? "";
+    return { story: hint, audience: org.audienceGuess, outcome: org.outcomeGuess, speaker, place: picked[0]?.placeGuess ?? org.placeGuess, due: inDays(21), sensitivities: "" };
+  }, [org, idea, picked]);
 
-  const pickOrg = (key: string) => {
-    const o = orgs.find((x) => x.key === key)!;
-    setOrgKey(key);
-    setProducts(o.products.filter((p) => p.likely).map((p) => p.id));
+  const reset = () => {
     setAnswers(null);
     setTouched(new Set());
-    setStep(1);
+  };
+  const pickOrg = (key: string) => {
+    const o = orgs.find((x) => x.key === key)!;
+    if (key !== orgKey) {
+      setProducts([]);
+      setLang(o.language.code);
+      reset();
+    }
+    setOrgKey(key);
+    setStep(2);
   };
   const startQuestions = () => {
-    // Fill every answer the profile can guess; the person confirms or changes each one.
     if (!answers && guesses) setAnswers(guesses);
     setQ(0);
-    setStep(3);
+    setStep(Q);
   };
   const a = answers ?? guesses;
   const missing: string[] = [];
+  if (!role) missing.push("Who you are");
   if (!org) missing.push("Organisation");
-  if (org && !picked.length) missing.push("At least one product");
+  if (!outputs.length) missing.push("What to create");
+  if (!idea) missing.push("Kind of story");
   if (!capture) missing.push("How it will be filmed");
-  if (a) for (const qq of QUESTIONS) if (qq.required && (a[qq.key] ?? "").trim().length < (qq.key === "story" ? 10 : 3)) missing.push(qq.q.replace(/\?$/, ""));
-  if (!a) missing.push("Answers");
+  if (a && step >= Q) for (const qq of QUESTIONS) if (qq.required && (a[qq.key] ?? "").trim().length < (qq.key === "story" ? 10 : 3)) missing.push(qq.q.replace(/\?$/, ""));
+  if (!a || step < Q) missing.push("Answers");
   const unconfirmed = a ? QUESTIONS.filter((qq) => a[qq.key] && !touched.has(qq.key) && guesses && a[qq.key] === guesses[qq.key]).length : 0;
   const ready = missing.length === 0;
-  const payload = org && a && capture ? JSON.stringify({ idempotencyKey, organisation: org.key, products, capture, answers: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v.trim() || undefined])) }) : "";
+  const payload =
+    org && a && capture && role && idea
+      ? JSON.stringify({ idempotencyKey, role, organisation: org.key, outputs, idea, products, capture, interviewLanguage: lang || org.language.code, answers: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v.trim() || undefined])) })
+      : "";
+  const langLabel = org ? (lang === "en" ? "English" : `${org.language.name} (${org.language.local})`) : "";
+  const outNames = outputOpts.filter((o) => outputs.includes(o.id)).map((o) => o.name);
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
       <div>
         <ol className="flex flex-wrap border-b border-line text-xs font-semibold uppercase tracking-[0.08em]" aria-label="Steps" data-testid="flow-steps">
           {STEPS.map((s, i) => (
-            <li key={s} aria-current={i === step ? "step" : undefined} className={`px-3 py-2 ${i === step ? "bg-green-500 text-ink [clip-path:polygon(0_0,100%_0,calc(100%-10px)_100%,0_100%)] pr-5" : i < step ? "text-ink-soft" : "text-ink-soft"}`}>
+            <li key={s} aria-current={i === step ? "step" : undefined} className={`px-3 py-2 ${i === step ? "bg-green-500 pr-5 text-ink [clip-path:polygon(0_0,100%_0,calc(100%-10px)_100%,0_100%)]" : "text-ink-soft"}`}>
               {i < step ? "✓ " : `${i + 1} `}
               {s}
             </li>
@@ -114,9 +143,28 @@ export function NewStoryFlow({ orgs, action, idempotencyKey, error }: { orgs: Or
         {error && <p role="alert" className="mt-4 border-l-4 border-alert bg-alert-soft p-3 text-sm">{error}</p>}
 
         {step === 0 && (
+          <section className="mt-6" aria-labelledby="h-role">
+            <h1 id="h-role" className={H1}>Who are you making this as?</h1>
+            <p className={LEAD}>This sets who checks the brief and how the questions are worded. You can switch to see the other side.</p>
+            <div className="mt-6 grid gap-4 sm:grid-cols-2" role="radiogroup" aria-label="Act as">
+              {([
+                ["recap", "RECAP team", "Tell a story about any member or partner. You approve the brief, then the organisation signs off the film."],
+                ["member", "A member organisation", "Tell your own story. You answer a few questions; RECAP's editor checks the brief before anyone films."],
+              ] as const).map(([id, label, consequence]) => (
+                <button key={id} type="button" role="radio" aria-checked={role === id} onClick={() => { setRole(id); setStep(1); }} className={choice(role === id)} data-testid={`role-${id}`}>
+                  <span className="block text-xs font-semibold uppercase tracking-[0.08em] text-ink-soft">Act as</span>
+                  <span className="mt-1 block text-lg font-semibold">{label}</span>
+                  <span className="mt-1 block text-sm text-ink-soft">{consequence}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {step === 1 && (
           <section className="mt-6" aria-labelledby="h-org">
-            <h1 id="h-org" className="text-3xl font-bold tracking-tight">Whose story is it?</h1>
-            <p className="mt-2 max-w-[38rem] text-ink-soft">Pick the organisation. Story Studio already holds what&apos;s public about each one, so you only confirm what it knows.</p>
+            <h1 id="h-org" className={H1}>{member ? "Which member are you?" : "Whose story is it?"}</h1>
+            <p className={LEAD}>Story Studio already holds what&apos;s public about each organisation and its country, so later you only confirm what it knows.</p>
             <ul className="mt-6 divide-y divide-line border-y border-line bg-card" data-testid="org-list">
               {orgs.map((o, i) => (
                 <li key={o.key}>
@@ -124,7 +172,9 @@ export function NewStoryFlow({ orgs, action, idempotencyKey, error }: { orgs: Or
                     <span className="font-mono text-sm text-ink-soft tabular">{String(i + 1).padStart(2, "0")}</span>
                     <span>
                       <span className="block text-lg font-semibold">{o.name}</span>
-                      <span className="block text-sm text-ink-soft">{o.country}{o.formerly ? ` · formerly ${o.formerly}` : ""}</span>
+                      <span className="block text-sm text-ink-soft">
+                        {o.city}, {o.country} <span lang={o.language.code}>· {o.countryLocal}</span> · speaks {o.language.name} (<span lang={o.language.code}>{o.language.local}</span>)
+                      </span>
                       <span className="mt-1 block text-sm">{o.oneLine}</span>
                       <span className="mt-2 flex flex-wrap gap-1.5 text-xs" aria-label="We already know">
                         <span className="py-0.5 font-semibold uppercase tracking-[0.08em] text-ink-soft">We already know</span>
@@ -135,25 +185,25 @@ export function NewStoryFlow({ orgs, action, idempotencyKey, error }: { orgs: Or
                 </li>
               ))}
             </ul>
-            <p className="mt-4 text-xs text-ink-soft">Real organisations, public facts only, each with its source. They haven&apos;t reviewed this concept, so stories made here are illustrative. Something else? <a href="/stories/new/blank" className="underline">Start from scratch</a>.</p>
+            <p className="mt-4 text-xs text-ink-soft">Real organisations named in RECAP&apos;s public Deal Hub, public facts only, each with its source. They haven&apos;t reviewed this concept, so stories made here are illustrative. Something else? <a href="/stories/new/blank" className="underline">Start from scratch</a>.</p>
+            <div className="mt-6"><Back onClick={() => setStep(0)} /></div>
           </section>
         )}
 
-        {step === 1 && org && (
-          <section className="mt-6" aria-labelledby="h-prod">
-            <h1 id="h-prod" className="text-3xl font-bold tracking-tight">Which products is it about?</h1>
-            <p className="mt-2 max-w-[38rem] text-ink-soft">The likely ones are ticked from {org.name}&apos;s profile. Untick what doesn&apos;t belong. Each product adds its own shots to the brief.</p>
-            <ul className="mt-6 divide-y divide-line border-y border-line bg-card" data-testid="product-list">
-              {org.products.map((p) => {
-                const on = products.includes(p.id);
+        {step === 2 && org && (
+          <section className="mt-6" aria-labelledby="h-out">
+            <h1 id="h-out" className={H1}>What do you want to create?</h1>
+            <p className={LEAD}>Tick as many as you need. They&apos;re all made from the same filmed interview, so ticking more doesn&apos;t mean more filming.</p>
+            <ul className="mt-6 divide-y divide-line border-y border-line bg-card" data-testid="output-list">
+              {outputOpts.map((o) => {
+                const on = outputs.includes(o.id);
                 return (
-                  <li key={p.id} className={on ? "border-l-[3px] border-green-500" : "border-l-[3px] border-transparent"}>
+                  <li key={o.id} className={on ? "border-l-[3px] border-green-500" : "border-l-[3px] border-transparent"}>
                     <label className="flex cursor-pointer gap-3 px-3 py-4">
-                      <input type="checkbox" className="mt-1 size-5 accent-green-700" checked={on} onChange={() => setProducts((ps) => (on ? ps.filter((x) => x !== p.id) : [...ps, p.id]))} />
+                      <input type="checkbox" className="mt-1 size-5 accent-green-700" checked={on} onChange={() => setOutputs((xs) => (on ? xs.filter((x) => x !== o.id) : [...xs, o.id]))} data-testid={`output-${o.id}`} />
                       <span className="min-w-0">
-                        <span className="block font-semibold">{p.name} <span className="ml-1 text-xs font-semibold uppercase tracking-[0.08em] text-ink-soft">{p.category}</span></span>
-                        <span className="block text-sm">{p.adds}</span>
-                        <span className="mt-1 block text-sm text-ink-soft">{p.description.text} <Source s={p.description} /></span>
+                        <span className="block font-semibold">{o.name}</span>
+                        <span className="block text-sm text-ink-soft">{o.delivers}</span>
                       </span>
                     </label>
                   </li>
@@ -161,22 +211,67 @@ export function NewStoryFlow({ orgs, action, idempotencyKey, error }: { orgs: Or
               })}
             </ul>
             <div className="mt-6 flex gap-3">
-              <Back onClick={() => setStep(0)} />
-              <Primary disabled={!picked.length} onClick={() => setStep(2)}>Next: how it&apos;s filmed</Primary>
+              <Back onClick={() => setStep(1)} />
+              <Primary disabled={!outputs.length} onClick={() => setStep(3)}>Next: the story</Primary>
             </div>
           </section>
         )}
 
-        {step === 2 && org && (
+        {step === 3 && org && (
+          <section className="mt-6" aria-labelledby="h-idea">
+            <h1 id="h-idea" className={H1}>What kind of story is it?</h1>
+            <p className={LEAD}>Start broad. Once you pick one, Story Studio fills in the detail from what it knows about {org.name} and {org.country}.</p>
+            <div className="mt-6 grid gap-px border border-line bg-line sm:grid-cols-2" role="radiogroup" aria-label="Kind of story" data-testid="idea-list">
+              {ideas.map((x) => (
+                <button key={x.id} type="button" role="radio" aria-checked={idea === x.id} onClick={() => { if (idea !== x.id) { setIdea(x.id); reset(); } }} className={`bg-card p-4 text-left ${idea === x.id ? "outline outline-2 -outline-offset-2 outline-green-500" : "hover:bg-paper"}`} data-testid={`idea-${x.id}`}>
+                  <span className="block font-semibold">{x.name}</span>
+                  <span className="block text-sm text-ink-soft">{x.line}</span>
+                </button>
+              ))}
+            </div>
+            {idea && (
+              <div className="mt-6 border-l-4 border-green-500 bg-card p-4" data-testid="idea-informed">
+                <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-soft">What we know that fits</p>
+                <p className="mt-1">{(org.ideaHints as Record<string, string>)[idea]}</p>
+                <p className="mt-1 text-xs text-ink-soft">A suggestion from public sources. You&apos;ll check it on the next screens.</p>
+                <fieldset className="mt-4">
+                  <legend className="text-sm font-semibold">Anything specific to feature? <span className="font-normal text-ink-soft">Optional. Each adds its own shots.</span></legend>
+                  <ul className="mt-2 grid gap-2 sm:grid-cols-2" data-testid="product-list">
+                    {org.products.map((p) => {
+                      const on = products.includes(p.id);
+                      return (
+                        <li key={p.id}>
+                          <label className={`flex h-full cursor-pointer gap-2 border p-3 text-sm ${on ? "border-green-500" : "border-line"}`}>
+                            <input type="checkbox" className="mt-0.5 size-4 accent-green-700" checked={on} onChange={() => { setProducts((ps) => (on ? ps.filter((x) => x !== p.id) : [...ps, p.id])); reset(); }} />
+                            <span>
+                              <span className="block font-semibold">{p.name}</span>
+                              <span className="block text-ink-soft">{p.adds} <Source s={p.description} /></span>
+                            </span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </fieldset>
+              </div>
+            )}
+            <div className="mt-6 flex gap-3">
+              <Back onClick={() => setStep(2)} />
+              <Primary disabled={!idea} onClick={() => setStep(4)}>Next: how it&apos;s filmed</Primary>
+            </div>
+          </section>
+        )}
+
+        {step === 4 && org && (
           <section className="mt-6" aria-labelledby="h-cap">
-            <h1 id="h-cap" className="text-3xl font-bold tracking-tight">How will it be filmed?</h1>
-            <p className="mt-2 max-w-[38rem] text-ink-soft">You can change this later without losing your answers.</p>
+            <h1 id="h-cap" className={H1}>How will it be filmed?</h1>
+            <p className={LEAD}>You can change this later without losing your answers.</p>
             <div className="mt-6 grid gap-4 sm:grid-cols-2" role="radiogroup" aria-label="Filming method">
               {([
                 ["guided-phone", "On a phone", "We send one link. People on site film on their phones, guided shot by shot, and the first cut builds itself as the shots arrive.", '<rect x="22" y="4" width="20" height="40" rx="4"/><circle cx="32" cy="38" r="2"/>'],
                 ["film-crew", "Film crew", "Your crew gets a printable shot list and one upload link for the rushes. The first cut is made from what they deliver.", '<rect x="6" y="14" width="36" height="24" rx="3"/><path d="M42 22l14-8v24l-14-8z"/><circle cx="16" cy="8" r="5"/><circle cx="30" cy="8" r="5"/>'],
               ] as const).map(([id, label, consequence, icon]) => (
-                <button key={id} type="button" role="radio" aria-checked={capture === id} onClick={() => setCapture(id)} className={`border bg-card p-5 text-left ${capture === id ? "border-green-500 outline outline-2 outline-green-500" : "border-line hover:border-ink"}`} data-testid={`capture-${id}`}>
+                <button key={id} type="button" role="radio" aria-checked={capture === id} onClick={() => setCapture(id)} className={choice(capture === id)} data-testid={`capture-${id}`}>
                   <span aria-hidden className="block h-12 text-night-900" dangerouslySetInnerHTML={{ __html: `<svg viewBox="0 0 64 48" width="64" height="48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>` }} />
                   <span className="mt-3 block text-lg font-semibold">{label}</span>
                   <span className="mt-1 block text-sm text-ink-soft">{consequence}</span>
@@ -188,17 +283,25 @@ export function NewStoryFlow({ orgs, action, idempotencyKey, error }: { orgs: Or
                 Filming on phones? Share the <a href="/guide/mobile-filming" target="_blank" className="font-semibold text-green-700 underline">mobile filming guide</a>: ten tips and the inexpensive kit that makes the biggest difference.
               </p>
             )}
+            <label className="mt-6 block max-w-md text-sm">
+              <span className="font-semibold">Language on camera</span>
+              <select value={lang || org.language.code} onChange={(e) => setLang(e.target.value)} className="mt-1 block w-full border border-line bg-card px-3 py-2" data-testid="language">
+                <option value={org.language.code}>{org.language.name} ({org.language.local})</option>
+                <option value="en">English</option>
+              </select>
+              <span className="mt-1 block text-xs text-ink-soft">People speak in the language they&apos;re most at ease in. Subtitles come from the transcript and are checked by a fluent speaker before anything is published.</span>
+            </label>
             <div className="mt-6 flex gap-3">
-              <Back onClick={() => setStep(1)} />
+              <Back onClick={() => setStep(3)} />
               <Primary disabled={!capture} onClick={startQuestions}>Next: a few questions</Primary>
             </div>
           </section>
         )}
 
-        {step === 3 && org && a && (
+        {step === Q && org && a && (
           <section className="mt-6" aria-labelledby="h-q" data-testid="question">
             <p className="font-mono text-sm text-ink-soft tabular">{q + 1} of {QUESTIONS.length}</p>
-            <h1 id="h-q" className="mt-1 text-3xl font-bold tracking-tight">{QUESTIONS[q]!.q}</h1>
+            <h1 id="h-q" className={`mt-1 ${H1}`}>{QUESTIONS[q]!.q}</h1>
             <p className="mt-2 text-ink-soft">{QUESTIONS[q]!.hint}</p>
             {(() => {
               const qq = QUESTIONS[q]!;
@@ -220,11 +323,12 @@ export function NewStoryFlow({ orgs, action, idempotencyKey, error }: { orgs: Or
                   {qq.key === "speaker" && org.people.length > 0 && (
                     <p className="mt-2 text-xs text-ink-soft">Named in public coverage: {org.people.map((p) => `${p.name} (${p.role})`).join("; ")}. <Source s={{ text: "", source: org.people[0]!.source }} /></p>
                   )}
+                  {qq.key === "speaker" && org.people.length === 0 && <p className="mt-2 text-xs text-ink-soft">No spokesperson is named in public sources, so this is yours to fill in.</p>}
                   <div className="mt-6 flex flex-wrap gap-3">
-                    <Back onClick={() => (q === 0 ? setStep(2) : setQ(q - 1))} />
-                    <Primary onClick={() => (q === QUESTIONS.length - 1 ? setStep(4) : setQ(q + 1))}>{isGuess ? "Looks right" : "Next"}</Primary>
+                    <Back onClick={() => (q === 0 ? setStep(4) : setQ(q - 1))} />
+                    <Primary onClick={() => (q === QUESTIONS.length - 1 ? setStep(CHECK) : setQ(q + 1))}>{isGuess ? "Looks right" : "Next"}</Primary>
                     {!qq.required && (
-                      <button type="button" onClick={() => { set(""); if (q === QUESTIONS.length - 1) setStep(4); else setQ(q + 1); }} className="px-2 text-sm text-ink-soft underline">
+                      <button type="button" onClick={() => { set(""); if (q === QUESTIONS.length - 1) setStep(CHECK); else setQ(q + 1); }} className="px-2 text-sm text-ink-soft underline">
                         Skip
                       </button>
                     )}
@@ -235,21 +339,23 @@ export function NewStoryFlow({ orgs, action, idempotencyKey, error }: { orgs: Or
           </section>
         )}
 
-        {step === 4 && org && a && (
+        {step === CHECK && org && a && (
           <section className="mt-6" aria-labelledby="h-check">
-            <h1 id="h-check" className="text-3xl font-bold tracking-tight">Check, then make the brief</h1>
+            <h1 id="h-check" className={H1}>Check, then make the brief</h1>
             <p className="mt-2 text-ink-soft">Everything below goes into the brief. You can edit the brief itself on the next screen.</p>
             <dl className="mt-6 divide-y divide-line border-y border-line bg-card text-sm">
               {[
-                ["Organisation", org.name, 0],
-                ["Products", picked.map((p) => p.name).join(", "), 1],
-                ["Filming", capture === "film-crew" ? "Film crew" : "On a phone, guided", 2],
-                ...QUESTIONS.map((qq, i) => [qq.q.replace(/\?$/, ""), a[qq.key] || (qq.required ? "Missing" : "Skipped"), 3 + i / 100] as const),
+                ["Acting as", member ? "A member organisation" : "RECAP team", 0],
+                ["Organisation", org.name, 1],
+                ["Create", outNames.join(", "), 2],
+                ["Kind of story", `${ideaObj?.name ?? ""}${picked.length ? `, featuring ${picked.map((p) => p.name).join(", ")}` : ""}`, 3],
+                ["Filming", `${capture === "film-crew" ? "Film crew" : "On a phone, guided"}, in ${langLabel}`, 4],
+                ...QUESTIONS.map((qq, i) => [qq.q.replace(/\?$/, ""), a[qq.key] || (qq.required ? "Missing" : "Skipped"), Q + i / 100] as const),
               ].map(([k, v, go]) => (
                 <div key={String(k)} className="grid grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto] gap-3 px-3 py-3">
                   <dt className="text-ink-soft">{k}</dt>
                   <dd className={v === "Missing" ? "font-semibold text-ochre-ink" : ""}>{v}</dd>
-                  <button type="button" className="text-xs underline" onClick={() => { const n = Number(go); if (n >= 3) { setQ(Math.round((n - 3) * 100)); setStep(3); } else setStep(n); }}>Change</button>
+                  <button type="button" className="text-xs underline" onClick={() => { const n = Number(go); if (n >= Q) { setQ(Math.round((n - Q) * 100)); setStep(Q); } else setStep(n); }}>Change</button>
                 </div>
               ))}
             </dl>
@@ -261,7 +367,7 @@ export function NewStoryFlow({ orgs, action, idempotencyKey, error }: { orgs: Or
             </section>
             <form action={action} className="mt-8 flex flex-wrap items-center gap-4">
               <input type="hidden" name="payload" value={payload} />
-              <Back onClick={() => { setQ(QUESTIONS.length - 1); setStep(3); }} />
+              <Back onClick={() => { setQ(QUESTIONS.length - 1); setStep(Q); }} />
               <CreateButton disabled={!ready} />
               {!ready && <span className="text-sm text-ochre-ink">Still missing: {missing.join(", ")}.</span>}
             </form>
@@ -272,17 +378,19 @@ export function NewStoryFlow({ orgs, action, idempotencyKey, error }: { orgs: Or
       <aside className="h-fit border-t-4 border-night-900 bg-card p-4 text-sm lg:sticky lg:top-4" aria-label="This story so far" data-testid="story-so-far">
         <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-soft">This story so far</h2>
         <ul className="mt-3 divide-y divide-line">
+          <Row label="Acting as" value={role ? (member ? "Member" : "RECAP team") : undefined} />
           <Row label="Organisation" value={org?.name} />
-          <Row label="Products" value={picked.length ? picked.map((p) => p.name).join(", ") : undefined} />
-          <Row label="Filming" value={capture ? (capture === "film-crew" ? "Film crew" : "On a phone") : undefined} />
-          <Row label="Answers" value={a && step >= 3 ? `${QUESTIONS.filter((qq) => a[qq.key]).length} of ${QUESTIONS.length}${unconfirmed ? `, ${unconfirmed} suggested` : ""}` : undefined} />
+          <Row label="Create" value={org && step >= 2 && outNames.length ? outNames.join(", ") : undefined} />
+          <Row label="Story" value={ideaObj?.name} />
+          <Row label="Filming" value={capture ? `${capture === "film-crew" ? "Film crew" : "On a phone"}${org ? `, ${lang === "en" ? "English" : org.language.name}` : ""}` : undefined} />
+          <Row label="Answers" value={a && step >= Q ? `${QUESTIONS.filter((qq) => a[qq.key]).length} of ${QUESTIONS.length}${unconfirmed ? `, ${unconfirmed} suggested` : ""}` : undefined} />
         </ul>
         <div className="mt-4" data-testid="whats-missing">
           <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-soft">What happens next</h3>
           {missing.length ? (
             <p className="mt-1"><span className="mr-1 inline-block h-2 w-2 rounded-full bg-ochre" aria-hidden />Needs: {missing.slice(0, 3).join(", ")}{missing.length > 3 ? ` and ${missing.length - 3} more` : ""}.</p>
           ) : (
-            <p className="mt-1"><span className="mr-1 inline-block h-2 w-2 rounded-full bg-green-500" aria-hidden />Ready. Story Studio writes the brief and shot list; you check it and send the filming link.</p>
+            <p className="mt-1"><span className="mr-1 inline-block h-2 w-2 rounded-full bg-green-500" aria-hidden />Ready. Story Studio writes the brief and shot list; {member ? "RECAP's editor checks it before anyone films." : "you check it and send the filming link."}</p>
           )}
         </div>
         {org && (
