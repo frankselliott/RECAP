@@ -30,7 +30,7 @@ if (cmd === "check") {
   console.log(`✓ buckets: ${buckets.map((b) => `${b.id} (${b.public ? "PUBLIC" : "private"})`).join(", ")}`);
   for (const t of ["stories", "media", "associations", "memberships", "renders", "jobs", "canva_connections"]) {
     const { error: te } = await sb.from(t).select("*", { head: true, count: "exact" });
-    assert.ok(!te, `table ${t}: ${te?.message} (run \`npx supabase db push\`)`);
+    assert.ok(!te, `table ${t}: ${te?.message} (run \`npx supabase db push --remote\`)`);
     const { data: leaked } = await anon.from(t).select("*").limit(1);
     assert.ok(!leaked?.length, `table ${t} is readable without signing in`);
   }
