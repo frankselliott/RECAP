@@ -63,8 +63,14 @@ export const BrandProfileSchema = z
     approvedTerminology: z.record(z.string(), z.string()).default({}),
     canva: z
       .object({
+        /** Video brand template that receives the prepared film. */
         brandTemplateId: z.string().optional(),
         fieldMappings: z.record(z.string(), z.string()).default({}),
+        /** Image brand template for the thumbnail / social graphic. */
+        thumbnailTemplateId: z.string().optional(),
+        thumbnailFieldMappings: z.record(z.string(), z.string()).default({}),
+        /** Set only after a person has tested this template's export (timing, audio, cropping). */
+        videoTemplateVerifiedBy: z.string().optional(),
       })
       .strict()
       .optional(),

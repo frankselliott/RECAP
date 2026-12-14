@@ -37,6 +37,10 @@ ff -f lavfi -i "color=c=gray:s=1280x720:r=25:d=8" -f lavfi -i "aevalsrc='0.004*s
 # Neutral placeholder logo (not a real organisation's mark).
 ff -f lavfi -i "color=c=black@0.0:s=600x200,format=rgba" -frames:v 1 \
    -vf "drawtext=fontfile=$FONT:text='DEMO ASSOCIATION':x=(w-tw)/2:y=(h-th)/2:fontsize=56:fontcolor=white" "$OUT/logo.png"
+# Second fictional association's placeholder logo (different identity for repeatability tests).
+ff -f lavfi -i "color=c=black@0.0:s=720x200,format=rgba" -frames:v 1 \
+   -vf "drawtext=fontfile=$FONT:text='SSA':x=40:y=(h-th)/2:fontsize=44:fontcolor=0x1E2A38:box=1:boxcolor=0xF2C14E:boxborderw=24,drawtext=fontfile=$FONT:text='SAMPLE STORAGE ALLIANCE':x=160:y=(h-th)/2:fontsize=30:fontcolor=white" "$OUT/logo-b.png"
+
 # Synthetic SPEECH interview (computer voice, fictional script) for transcription and
 # editorial-selection tests. Needs espeak-ng; skipped when it is not installed.
 if command -v espeak-ng >/dev/null; then

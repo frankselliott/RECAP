@@ -24,6 +24,17 @@ Legend: ✅ done and tested · 🟡 partly done · ⛔ blocked · ⬜ not starte
 | Story formats | ✅ | `src/formats.ts`: Member story and Deal barrier fully specified (structure, accuracy risks, target length); policy explainer, market opportunity and association achievement configured but disabled |
 | Automatic first cut job | ✅ (synthetic) | `src/firstcut.ts`, `src/cli.ts`: checks → normalise → transcribe → sufficiency check → select → assemble → validate → render 16:9 and 9:16. Asks for material in plain language instead of cutting when there is no usable interview or too little speech. End-to-end test renders both outputs from a computer-voice interview and checks every caption is a word the speaker said |
 
+## Gate 2: Prove branded production
+
+| Item | State | Evidence / notes |
+| --- | --- | --- |
+| Canva Connect adapter (OAuth PKCE + refresh, client credentials, template dataset, asset upload, autofill, MP4/PNG export, download) | 🟡 | `src/canva.ts`. Verified against the official docs (findings in [CANVA.md](CANVA.md)); 7 tests against a fake of the documented API. **Not run against real Canva: no credentials or eligible account.** |
+| Field-mapping check against the live template before uploading | ✅ (fake) | Wrong names and wrong field types reported in plain language |
+| Canva export accepted only after inspection (audio present, not shorter than the edit, limited extra length); untested templates refused | ✅ (fake) | `src/branded.ts`; tested with a good export, a truncated silent export, a failed export job, and an unconfirmed template |
+| Deterministic FFmpeg branded fallback | ✅ | Same edit rendered for two fictional associations with different colours, fonts, caption style, lower-third treatment and logo. End-card colour sampled from the rendered frames; brand version in the manifest |
+| Branded thumbnail | ✅ (FFmpeg) / 🟡 (Canva) | `src/thumbnail.ts`: clean source frame (no burned captions), primary-colour band, heading font, logo |
+| Production method disclosed | ✅ | Disclosure line and `branded-outputs.json` say FFmpeg or Canva and why Canva was not used; a local render is never labelled as a Canva export |
+
 ### Sources read (2026-12-14)
 
 * recap.asia: read. RECAP describes itself as the peak industry forum for renewable energy in the Asia-Pacific, initiated by the Smart Energy Council and launched at COP29 (2024), with headquarters planned for Indonesia.
@@ -42,6 +53,6 @@ Legend: ✅ done and tested · 🟡 partly done · ⛔ blocked · ⬜ not starte
 
 ```
 packages/engine: vitest run (2026-12-14)
- Test Files  4 passed (4)
-      Tests  52 passed (52)
+ Test Files  6 passed (6)
+      Tests  66 passed (66)
 ```

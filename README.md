@@ -15,7 +15,7 @@ for the checklist, test evidence and what is blocked.
 | Gate | State |
 | --- | --- |
 | 1. Prove a real film | Engine, transcription (local Whisper working; hosted adapters ready), editorial selection and the automatic first-cut job work end to end on **synthetic material** (computer voice, test patterns). A real editorial demonstration is blocked on consented footage; AI selection is waiting for Anthropic credentials (rule-based planner used meanwhile). |
-| 2. Branded production | Not started |
+| 2. Branded production | Canva Connect adapter built to the documented API and tested against a fake of it; **real Canva not yet tested** (no credentials). Deterministic FFmpeg branded fallback tested for two different associations. See [docs/CANVA.md](docs/CANVA.md). |
 | 3. Contributor journey | Not started |
 | 4. Review and repeatability | Not started |
 | 5. Polish and demonstrate | Not started |
@@ -53,3 +53,4 @@ npx tsx packages/engine/test/render-fixture.ts   # renders out/story-fixture-1/*
 | `OPENAI_API_KEY` / `ELEVENLABS_API_KEY` | Hosted transcription credentials |
 | `ANTHROPIC_API_KEY`, or the Workload Identity Federation variables (`ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_IDENTITY_TOKEN_FILE`) | Enables Claude editorial selection; without them the rule-based planner is used |
 | `PLANNER=rule-based` | Force the rule-based planner |
+| `CANVA_CLIENT_ID`, `CANVA_CLIENT_SECRET` | Canva Connect integration (server-side only) |

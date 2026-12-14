@@ -11,3 +11,6 @@ export * from "./formats.js";
 export * from "./editorial.js";
 export * from "./planner-anthropic.js";
 export * from "./firstcut.js";
+export * from "./canva.js";
+export * from "./thumbnail.js";
+export * from "./branded.js";
