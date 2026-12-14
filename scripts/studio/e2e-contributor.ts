@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import * as tus from "tus-js-client";
+import { worker } from "./client.ts";
 import { admin, createDemoStory, DEMO_ASSOCIATIONS, ensureAssociation, ensureEditor } from "./seed.ts";
 
 const APP = process.env.APP_URL ?? "http://localhost:3000";
@@ -71,10 +72,6 @@ async function stored(path: string) {
   const d = await sb.storage.from("media").download(path);
   if (d.error) throw d.error;
   return Buffer.from(await d.data.arrayBuffer());
-}
-function worker() {
-  const out = execFileSync("npx", ["tsx", "apps/worker/src/index.ts", "--once"], { env: { ...process.env, WORKER_DIR: resolve(".worker-e2e") }, encoding: "utf8", timeout: 900_000 });
-  return out.trim().split("\n").filter((l) => l.startsWith("[worker]"));
 }
 
 const editor = await ensureEditor(sb);
@@ -169,7 +166,7 @@ await check("one story's link cannot touch another story's media", async () => {
 });
 
 await check("automatic checks run in the worker and classify the bulk B-roll", async () => {
-  const lines = worker();
+  const lines = await worker();
   const { data: media } = await sb.from("media").select("original_name, status, role, classification, check_report").eq("story_id", A.storyId);
   for (const m of media ?? []) assert.equal(m.status, "checked", `${m.original_name}: ${m.status} ${JSON.stringify(m.check_report)}`);
   const { data: links } = await sb.from("media_requirements").select("media_id, shot_requirements(shot_type)").in("media_id", bulk.map((b) => b.mediaId));
@@ -192,7 +189,7 @@ await check("'I've finished' starts exactly one first cut, and pressing it again
 
 await check("worker produces a private branded first cut, stored and recorded against the story", async () => {
   const t0 = Date.now();
-  worker();
+  await worker();
   const { data: job } = await sb.from("jobs").select("status, last_error, result").eq("id", firstJob).single();
   assert.equal(job?.status, "done", `job ${job?.status}: ${job?.last_error}`);
   const { data: story } = await sb.from("stories").select("status").eq("id", A.storyId).single();

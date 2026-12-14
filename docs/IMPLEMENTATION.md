@@ -69,6 +69,36 @@ scripts/studio/e2e-contributor.ts: 10 passed, 0 failed
 packages/studio: 13 passed; packages/engine editorial: 17 passed
 ```
 
+## Gate 4: Prove editorial review and repeatability
+
+Run locally (Supabase, production build of `apps/web`, worker). Material is synthetic; associations are fictional.
+
+| Item | State | Evidence / notes |
+| --- | --- | --- |
+| Review page: play the film, timecoded notes, request changes or approve | ✅ | `apps/web/src/app/(editor)/stories/[id]/review`; driven through the real page with Playwright |
+| Fact check against the brief | ✅ | `packages/engine/src/consistency.ts`: figures that contradict the brief, and figures in the cut that the brief does not support, become items a RECAP editor must confirm (with a written note) before approval. Deterministic, conservative, no AI |
+| Approvals in order: RECAP editorial → association → featured organisation | ✅ | Rules in `packages/studio/src/review.ts` (unit tested). Only a reviewer from the story's own association can give the association approval; the featured organisation approves through an expiring link for one film version, with no account |
+| Publication package | ✅ | Built by the worker after the final approval: both films, subtitles, thumbnail, `story.md` (summary, verbatim quotes with a "check against the film" warning, credits) and `approval-record.json` (approvals, fact checks, consent). Never published automatically |
+| Second association, second first cut, no code change | ✅ | Different fictional association, format (deal barrier), computer-voice speaker and brand. Brand checked from rendered pixels |
+| Missing essential shot | ✅ | Submission names the missing shot and starts nothing |
+| Optional shot never supplied | ✅ | The deal-barrier document shot was never uploaded; the first cut still ran |
+| Contradicting interview | ✅ | Brief says 9 months, speaker says six: flagged, editorial approval refused until confirmed. No false alarm on the other story |
+| Tenant isolation in review | ✅ | The other association's reviewer gets a 404 on the story |
+| Transcription provider | ✅ | Demo default is OpenAI whisper-1 when `OPENAI_API_KEY` is set (Elliott's choice); local Whisper otherwise. Untested against OpenAI here: no key yet |
+
+### Bugs found and fixed during Gate 4
+
+* Landscape and vertical films had the same file name, so one overwrote the other in storage. Stored files are now named by role, and the e2e test checks each stored film's frame size.
+* The test harness blocked Node's event loop while the worker ran, so reused HTTP connections failed. The worker now runs asynchronously in tests.
+
+### Latest Gate 4 run (2026-12-14)
+
+```
+scripts/studio/e2e-review.ts: 12 passed, 0 failed
+scripts/studio/e2e-contributor.ts: 10 passed, 0 failed
+npm test: packages/engine 74 passed; packages/studio 18 passed
+```
+
 ### Sources read (2026-12-14)
 
 * recap.asia: read. RECAP describes itself as the peak industry forum for renewable energy in the Asia-Pacific, initiated by the Smart Energy Council and launched at COP29 (2024), with headquarters planned for Indonesia.

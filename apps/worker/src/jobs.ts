@@ -1,5 +1,7 @@
 import { createWriteStream } from "node:fs";
-import { mkdir, readFile, stat } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -139,22 +141,113 @@ export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { 
     const branded = await produceBranded({ edl, ffmpegFilm: report.renders[0]!.video, mediaRoot: cfg.workDir, outDir: join(cfg.workDir, "renders", job.id, "branded"), fields: { title: story.title, callToAction: edl.graphics.find((g: { kind: string }) => g.kind === "end-card-text")?.primaryText } });
     method = branded.film.method;
     disclosure = branded.disclosure;
-    const up = async (local: string) => {
-      const key = `${story.association_id}/${story.id}/renders/${job.id}/${basename(local)}`;
-      const { error } = await sb.storage.from("media").upload(key, await readFile(local), { upsert: true, contentType: local.endsWith(".mp4") ? "video/mp4" : local.endsWith(".png") ? "image/png" : "text/plain" });
+    // Name each stored file by its role: several renders share the same local file name.
+    const up = async (local: string, name: string) => {
+      const key = `${story.association_id}/${story.id}/renders/${job.id}/${name}`;
+      const { error } = await sb.storage.from("media").upload(key, await readFile(local), { upsert: true, contentType: local.endsWith(".mp4") ? "video/mp4" : local.endsWith(".png") ? "image/png" : local.endsWith(".json") ? "application/json" : "text/plain" });
       if (error) throw new Error(`upload ${key}: ${error.message}`);
       return key;
     };
     for (const rr of report.renders) {
-      files[`${rr.name}.mp4`] = await up(rr.video);
-      files[`${rr.name}.srt`] = await up(rr.srt);
+      files[`${rr.name}.mp4`] = await up(rr.video, `${rr.name}.mp4`);
+      files[`${rr.name}.srt`] = await up(rr.srt, `${rr.name}.srt`);
     }
-    files["thumbnail.png"] = await up(branded.thumbnail.path);
+    files["thumbnail.png"] = await up(branded.thumbnail.path, "thumbnail.png");
+    files["edl.json"] = await up(report.edlPath!, "edl.json");
   }
   const { count } = await sb.from("renders").select("id", { count: "exact", head: true }).eq("story_id", story.id);
-  await sb.from("renders").insert({ story_id: story.id, job_id: job.id, version: (count ?? 0) + 1, method, report: { ...report, files, disclosure, mediaVersion: job.payload.mediaVersion } });
+  const { data: render, error: rErr } = await sb.from("renders").insert({ story_id: story.id, job_id: job.id, version: (count ?? 0) + 1, method, report: { ...report, files, disclosure, mediaVersion: job.payload.mediaVersion } }).select("id").single();
+  if (rErr || !render) throw new Error(`could not record render: ${rErr?.message}`);
+  if (report.verification.length) {
+    await sb.from("verification_items").insert(
+      report.verification.map((v) => ({ story_id: story.id, render_id: render.id, kind: v.kind, message: v.message, quote: v.quote, at_sec: v.atSec, in_cut: v.inCut, brief_statement: v.briefStatement ?? null })),
+    );
+  }
+
   const status = report.status === "rendered" ? "first-cut-ready" : report.status === "needs-material" ? "needs-material" : "failed";
   const next = report.status === "rendered" ? "Review the first cut" : report.needs.join(" ") || report.error || "Check the first-cut report";
   await sb.from("stories").update({ status, next_action: next.slice(0, 300), updated_at: new Date().toISOString() }).eq("id", story.id);
   return { status: report.status, files };
+}
+
+
+const fmtTime = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+
+/**
+ * Publication package for an APPROVED render: the films, subtitles, thumbnail, a story sheet
+ * with verbatim quotes and credits, and the approval and consent record. Nothing is published
+ * automatically; the package is for the association to post themselves.
+ */
+export async function packageJob(sb: SupabaseClient, cfg: WorkerConfig, job: { id: string; story_id: string; payload: { renderId: string } }) {
+  const { data: story } = await sb.from("stories").select("id, title, status, association_id, illustrative, request, associations(name)").eq("id", job.story_id).single();
+  if (!story) throw new Error("story not found");
+  if (story.status !== "approved") throw new Error(`story is ${story.status}, not approved; package not built`);
+  const { data: render } = await sb.from("renders").select("id, version, method, report").eq("id", job.payload.renderId).single();
+  if (!render) throw new Error("render not found");
+  const report = render.report as { files: Record<string, string>; disclosure?: string; planner?: { planner: string; model?: string; centralQuestion?: string }; verification?: unknown[] };
+  const { data: approvals } = await sb.from("approvals").select("stage, decision, note, decided_by_label, created_at").eq("render_id", render.id).order("created_at");
+  const { data: checks } = await sb.from("verification_items").select("kind, message, quote, resolution, resolved_at").eq("render_id", render.id);
+  const { data: links } = await sb.from("contributor_links").select("label, processing_consent_at, submitted_at").eq("story_id", story.id);
+  const { data: brief } = await sb.from("briefs").select("content, generator, model").eq("story_id", story.id).not("approved_at", "is", null).order("version", { ascending: false }).limit(1).single();
+  const assocName = (story.associations as unknown as { name: string }).name;
+
+  const dir = join(cfg.workDir, "packages", job.id);
+  const root = join(dir, "story-package");
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(root, { recursive: true });
+  const included: string[] = [];
+  for (const [name, path] of Object.entries(report.files)) {
+    if (name === "edl.json") continue;
+    const local = await fetchObject(sb, cfg, path);
+    await writeFile(join(root, name), await readFile(local));
+    included.push(name);
+  }
+  const edl = JSON.parse(await readFile(await fetchObject(sb, cfg, report.files["edl.json"]!), "utf8")) as { tracks: { dialogue: Array<{ transcript: string; timelineStart: number }> }; graphics: Array<{ kind: string; primaryText?: string; secondaryText?: string }> };
+  const speakers = [...new Map(edl.graphics.filter((g) => g.kind === "lower-third" && g.primaryText).map((g) => [g.primaryText!, g.secondaryText])).entries()];
+  const summary = (brief?.content as { summary?: string } | undefined)?.summary ?? "";
+  const md = [
+    `# ${story.title}`,
+    "",
+    story.illustrative ? "**Illustrative demonstration. Not a real story.**\n" : "",
+    `Association: ${assocName}`,
+    `Film version: ${render.version} (${render.method === "canva" ? "Canva export" : "rendered with FFmpeg"})`,
+    report.disclosure ? `Disclosure: ${report.disclosure}` : "",
+    "",
+    "## Summary (from the approved brief)",
+    summary,
+    "",
+    "## Quotes used in the film (verbatim, as transcribed)",
+    "Transcription can mishear words. Check each quote against the film before using it in text.",
+    ...edl.tracks.dialogue.map((e) => `- ${fmtTime(e.timelineStart)} "${e.transcript}"`),
+    "",
+    "## Credits",
+    ...speakers.map(([n, r]) => (n === "Speaker" ? "- Speaker name not provided: add it before posting." : `- ${n}${r ? `, ${r}` : ""}`)),
+    ...(links ?? []).map((l) => `- Filmed by: ${l.label ?? "Contributor"}`),
+    "",
+    "## Before posting",
+    "- Post from the association's own accounts. This package is never published automatically.",
+    "- Use the subtitle files (.srt) when uploading, so captions stay accurate.",
+    "",
+  ].filter((l) => l !== "").join("\n").replace(/\n## /g, "\n\n## ");
+  await writeFile(join(root, "story.md"), md + "\n");
+  const record = {
+    story: { id: story.id, title: story.title, association: assocName, illustrative: story.illustrative },
+    render: { id: render.id, version: render.version, method: render.method },
+    brief: { generator: brief?.generator, model: brief?.model ?? null },
+    editorialSelection: report.planner ? { planner: report.planner.planner, model: report.planner.model ?? null } : null,
+    approvals: approvals ?? [],
+    factChecks: checks ?? [],
+    contributorConsent: (links ?? []).map((l) => ({ label: l.label, consentAt: l.processing_consent_at, submittedAt: l.submitted_at })),
+    files: included,
+    builtAt: new Date().toISOString(),
+  };
+  await writeFile(join(root, "approval-record.json"), JSON.stringify(record, null, 2) + "\n");
+  const zipPath = join(dir, `story-package-v${render.version}.zip`);
+  await promisify(execFile)("zip", ["-q", "-r", "-X", zipPath, "story-package"], { cwd: dir });
+  const key = `${story.association_id}/${story.id}/packages/${render.id}/${basename(zipPath)}`;
+  const { error } = await sb.storage.from("media").upload(key, await readFile(zipPath), { upsert: true, contentType: "application/zip" });
+  if (error) throw new Error(`upload ${key}: ${error.message}`);
+  await sb.from("packages").insert({ story_id: story.id, render_id: render.id, storage_path: key, manifest: record });
+  await sb.from("stories").update({ status: "packaged", next_action: "Download the publication package", updated_at: new Date().toISOString() }).eq("id", story.id);
+  return { package: key, files: [...included, "story.md", "approval-record.json"] };
 }

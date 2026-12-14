@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { SHOT_LIBRARY, type Brief, type ShotTypeId } from "@studio/core";
 import { env } from "@/lib/env";
@@ -181,6 +182,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
                   <p className="font-medium">Version {r.version} · {rep.status} · made with {r.method === "canva" ? "Canva" : "FFmpeg"}</p>
                   {rep.needs?.length ? <p className="text-alert">{rep.needs.join(" ")}</p> : null}
                   {rep.planner && <p className="text-ink-soft">Selection: {rep.planner.planner}. {rep.planner.editorNotes.join(" ")}</p>}
+                  {rep.status === "rendered" && r.id === jobs![0]!.id && <Link href={`/stories/${id}/review`} className="mt-1 inline-block rounded bg-ink px-3 py-1 text-white">Review and approve</Link>}
                 </div>
               );
             })}

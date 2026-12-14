@@ -56,5 +56,18 @@ My advice to other businesses is to collect your bills before the first meeting 
      -vf "drawtext=fontfile=$FONT:text='SYNTHETIC VOICE FIXTURE %{pts\:hms}':x=60:y=60:fontsize=48:fontcolor=white:box=1:boxcolor=black@0.5" \
      -c:v libx264 -preset veryfast -crf 23 -c:a aac -b:a 128k -ar 48000 -ac 2 -shortest "$OUT/interview-speech.mp4"
   rm -f "$OUT/speech.wav"
+  # A second fictional speaker for the second association (different voice, story and format).
+  SCRIPT_B="This is a fictional test recording made by a computer voice for a demonstration. \
+I manage operations at a small cold storage company. \
+We wanted to add a battery to store power from our solar system for the evening. \
+The barrier was the grid connection rules. The network operator asked for a new study that took four months. \
+Our association brought several members together and asked the regulator to publish one clear process. \
+That process now exists, and our battery has been approved. \
+If you are planning storage, ask your association about the connection process before you sign anything."
+  espeak-ng -v en-gb -s 150 -p 35 -g 8 -w "$OUT/speech-b.wav" "$SCRIPT_B"
+  ff -f lavfi -i "testsrc=s=1920x1080:r=25" -i "$OUT/speech-b.wav" \
+     -vf "hue=h=90,drawtext=fontfile=$FONT:text='SYNTHETIC VOICE FIXTURE B %{pts\:hms}':x=60:y=60:fontsize=48:fontcolor=white:box=1:boxcolor=black@0.5" \
+     -c:v libx264 -preset veryfast -crf 23 -c:a aac -b:a 128k -ar 48000 -ac 2 -shortest "$OUT/interview-speech-b.mp4"
+  rm -f "$OUT/speech-b.wav"
 fi
 echo "fixtures written to $OUT"

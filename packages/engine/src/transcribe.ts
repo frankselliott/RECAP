@@ -254,8 +254,13 @@ export class ElevenLabsScribeTranscriber implements Transcriber {
 
 // ---------------------------------------------------------------- selection + cache
 
+/**
+ * Provider choice. Demo default (Elliott, 2026-12-14): OpenAI whisper-1 when an OpenAI key is
+ * configured, otherwise local Whisper. TRANSCRIPTION_PROVIDER always wins, so changing provider
+ * later is configuration only.
+ */
 export function transcriberFromEnv(env: NodeJS.ProcessEnv = process.env): Transcriber {
-  const p = env.TRANSCRIPTION_PROVIDER ?? "local-whisper";
+  const p = env.TRANSCRIPTION_PROVIDER ?? (env.OPENAI_API_KEY ? "openai-whisper-1" : "local-whisper");
   switch (p) {
     case "local-whisper":
       return new LocalWhisperTranscriber();

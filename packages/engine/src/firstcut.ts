@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from "node:fs/promises";
+import { checkConsistency, type VerificationItem } from "./consistency.js";
 import { join, relative, resolve } from "node:path";
 import { assemble } from "./assemble.js";
 import { checkMaterial, type MaterialReport } from "./checks.js";
@@ -55,6 +56,8 @@ export interface FirstCutReport {
   planner?: PlanResult["provenance"] & { issues: string[]; centralQuestion: string; angle: string };
   renders: Array<{ name: string; video: string; srt: string; durationSec: number; edlHash: string; method: "ffmpeg" }>;
   edlPath?: string;
+  /** Figures that contradict the brief or are unsupported by it. Must be resolved before approval. */
+  verification: VerificationItem[];
   error?: string;
 }
 
@@ -67,7 +70,7 @@ export async function runFirstCut(o: FirstCutOptions): Promise<FirstCutReport> {
   const root = resolve(o.mediaRoot);
   const outRoot = join(o.workDir, o.story.storyId);
   await mkdir(outRoot, { recursive: true });
-  const report: FirstCutReport = { status: "needs-material", storyId: o.story.storyId, needs: [], checks: [], transcripts: [], renders: [] };
+  const report: FirstCutReport = { status: "needs-material", storyId: o.story.storyId, needs: [], checks: [], transcripts: [], renders: [], verification: [] };
   const finish = async () => {
     await writeFile(join(outRoot, "first-cut-report.json"), JSON.stringify(report, null, 2));
     return report;
@@ -137,6 +140,11 @@ export async function runFirstCut(o: FirstCutOptions): Promise<FirstCutReport> {
     });
     report.planner = { ...planned.provenance, issues: planned.issues, centralQuestion: planned.selection.centralQuestion, angle: planned.selection.angle };
     await writeFile(join(outRoot, "editorial-plan.json"), JSON.stringify(planned.plan, null, 2));
+    report.verification = checkConsistency({
+      ...(o.story.knownFacts ? { knownFacts: o.story.knownFacts } : {}),
+      interviews: interviews.map((i) => ({ assetId: i.asset.id, words: i.transcript.words })),
+      usedRanges: planned.plan.excerpts.map((e) => ({ assetId: e.assetId, start: e.sourceIn, end: e.sourceOut })),
+    });
 
     // 6. Render each output from the same plan (the EDL is re-laid for each frame size).
     for (const out of outputs) {

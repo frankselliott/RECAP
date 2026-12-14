@@ -14,3 +14,4 @@ export * from "./firstcut.js";
 export * from "./canva.js";
 export * from "./thumbnail.js";
 export * from "./branded.js";
+export * from "./consistency.js";

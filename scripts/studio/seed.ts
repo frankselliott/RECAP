@@ -13,6 +13,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { TemplateBriefGenerator, type StoryRequest } from "@studio/core";
 
 export const DEMO_EDITOR = { email: "editor@example.test", password: "demo-password-change-me" };
+/** One reviewer per demo association (slug → email). Local demo accounts only. */
+export const reviewerEmail = (slug: string) => `reviewer+${slug}@example.test`;
 
 export interface DemoAssociation {
   slug: string;
@@ -50,10 +52,21 @@ const must = <T>(r: { data: T | null; error: { message: string } | null }, what:
   return r.data;
 };
 
-export async function ensureEditor(sb: SupabaseClient): Promise<string> {
+async function ensureUser(sb: SupabaseClient, email: string): Promise<string> {
   const list = await sb.auth.admin.listUsers();
-  const found = list.data?.users.find((u) => u.email === DEMO_EDITOR.email);
-  const id = found?.id ?? must(await sb.auth.admin.createUser({ email: DEMO_EDITOR.email, password: DEMO_EDITOR.password, email_confirm: true }), "create editor").user!.id;
+  const found = list.data?.users.find((u) => u.email === email);
+  return found?.id ?? must(await sb.auth.admin.createUser({ email, password: DEMO_EDITOR.password, email_confirm: true }), `create ${email}`).user!.id;
+}
+
+/** An association_reviewer account that can see and approve only this association's stories. */
+export async function ensureReviewer(sb: SupabaseClient, slug: string, assocId: string): Promise<string> {
+  const id = await ensureUser(sb, reviewerEmail(slug));
+  await sb.from("memberships").upsert({ user_id: id, association_id: assocId, roles: ["association_reviewer"] }, { onConflict: "user_id,association_id" });
+  return id;
+}
+
+export async function ensureEditor(sb: SupabaseClient): Promise<string> {
+  const id = await ensureUser(sb, DEMO_EDITOR.email);
   await sb.from("memberships").upsert({ user_id: id, association_id: null, roles: ["recap_editor"] }, { onConflict: "user_id,association_id" });
   // A null association_id is not covered by the unique constraint, so de-duplicate explicitly.
   const rows = must(await sb.from("memberships").select("user_id").eq("user_id", id).is("association_id", null), "memberships");
@@ -90,7 +103,7 @@ export async function ensureAssociation(sb: SupabaseClient, a: DemoAssociation, 
 export interface DemoStory { storyId: string; token: string; linkId: string; requirements: { id: string; key: string; shot_type: string; status: string }[] }
 
 /** Create a story with an approved template brief and a fresh contributor link. */
-export async function createDemoStory(sb: SupabaseClient, assocId: string, editorId: string, over: Partial<StoryRequest> = {}, linkTtlDays = 21): Promise<DemoStory> {
+export async function createDemoStory(sb: SupabaseClient, assocId: string, editorId: string, over: Partial<StoryRequest> = {}, linkTtlDays = 21, title = "Illustrative member story"): Promise<DemoStory> {
   const assoc = must(await sb.from("associations").select("name, illustrative").eq("id", assocId).single(), "association");
   const req: StoryRequest = {
     associationId: assocId,
@@ -104,7 +117,7 @@ export async function createDemoStory(sb: SupabaseClient, assocId: string, edito
     ...over,
   };
   const { brief } = await new TemplateBriefGenerator().generate(req);
-  const story = must(await sb.from("stories").insert({ association_id: assocId, title: "Illustrative member story", format: req.format, entry_point: "association-proposed", capture_method: req.captureMethod, request: req, illustrative: assoc.illustrative, created_by: editorId, status: "brief-approved" }).select("id").single(), "story");
+  const story = must(await sb.from("stories").insert({ association_id: assocId, title, format: req.format, entry_point: "association-proposed", capture_method: req.captureMethod, request: req, illustrative: assoc.illustrative, created_by: editorId, status: "brief-approved" }).select("id").single(), "story");
   const b = must(await sb.from("briefs").insert({ story_id: story.id, version: 1, content: brief, generator: "template", approved_by: editorId, approved_at: new Date().toISOString() }).select("id").single(), "brief");
   const requirements = must(
     await sb.from("shot_requirements").insert(brief.shots.map((s, i) => ({ story_id: story.id, brief_id: b.id, key: s.id, shot_type: s.shotType, status: s.status, what_to_film: s.whatToFilm, editorial_purpose: s.editorialPurpose, supports_question_ids: s.supportsQuestionIds, position: i }))).select("id, key, shot_type, status"),
@@ -121,10 +134,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const fixtures = resolve(process.env.FIXTURES_DIR ?? "fixtures/media");
   const editor = await ensureEditor(sb);
   const ids = [];
-  for (const a of DEMO_ASSOCIATIONS) ids.push(await ensureAssociation(sb, a, editor, fixtures));
+  for (const a of DEMO_ASSOCIATIONS) {
+    const id = await ensureAssociation(sb, a, editor, fixtures);
+    await ensureReviewer(sb, a.slug, id);
+    ids.push(id);
+  }
   const s = await createDemoStory(sb, ids[0]!, editor);
   const app = process.env.APP_URL ?? "http://localhost:3000";
   console.log(`Editor sign-in: ${DEMO_EDITOR.email} / ${DEMO_EDITOR.password} (local only)`);
+  for (const a of DEMO_ASSOCIATIONS) console.log(`Association reviewer (${a.name}): ${reviewerEmail(a.slug)} / same password`);
   console.log(`Illustrative story: ${app}/stories/${s.storyId}`);
   console.log(`Contributor link:   ${app}/c/${s.token}`);
 }

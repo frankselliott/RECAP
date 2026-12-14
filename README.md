@@ -17,7 +17,7 @@ for the checklist, test evidence and what is blocked.
 | 1. Prove a real film | Engine, transcription (local Whisper working; hosted adapters ready), editorial selection and the automatic first-cut job work end to end on **synthetic material** (computer voice, test patterns). A real editorial demonstration is blocked on consented footage; AI selection is waiting for Anthropic credentials (rule-based planner used meanwhile). |
 | 2. Branded production | Canva Connect adapter built to the documented API and tested against a fake of it; **real Canva not yet tested** (no credentials). Deterministic FFmpeg branded fallback tested for two different associations. See [docs/CANVA.md](docs/CANVA.md). |
 | 3. Contributor journey | Web app, private storage, secure links, resumable phone uploads, automatic checks and the automatic first cut work end to end locally (10 of 10 checks, synthetic material). Not yet deployed: needs a hosted Supabase project. |
-| 4. Review and repeatability | Not started |
+| 4. Review and repeatability | Review page with timecoded notes, a fact check against the brief, three-stage approval (RECAP, association, featured organisation via its own link) and an automatic publication package. A second fictional association produced its own branded first cut with no code change (12 of 12 checks, synthetic material). |
 | 5. Polish and demonstrate | Not started |
 
 ## Layout
@@ -60,13 +60,14 @@ npx tsx scripts/studio/seed.ts                   # illustrative demo data; print
 npm run build -w @studio/web && npm run start -w @studio/web
 npm run worker                                   # in another terminal
 npx tsx scripts/studio/e2e-contributor.ts        # end-to-end contributor journey check
+npx tsx scripts/studio/e2e-review.ts             # review, approvals, package and a second association
 ```
 
 ## Configuration
 
 | Variable | Purpose |
 | --- | --- |
-| `TRANSCRIPTION_PROVIDER` | `local-whisper` (default), `openai-whisper-1` or `elevenlabs-scribe` |
+| `TRANSCRIPTION_PROVIDER` | `openai-whisper-1` (default when `OPENAI_API_KEY` is set; the demo choice), `local-whisper` (default otherwise) or `elevenlabs-scribe` |
 | `WHISPER_PYTHON`, `WHISPER_MODEL` | Python interpreter with faster-whisper, model name (default `base`) |
 | `OPENAI_API_KEY` / `ELEVENLABS_API_KEY` | Hosted transcription credentials |
 | `ANTHROPIC_API_KEY`, or the Workload Identity Federation variables (`ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_IDENTITY_TOKEN_FILE`) | Enables Claude editorial selection; without them the rule-based planner is used |

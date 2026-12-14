@@ -9,7 +9,7 @@ import { hostname } from "node:os";
 import { resolve } from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import type { BrandProfile } from "@studio/engine";
-import { RetryLater, checkMediaJob, firstCutJob, type WorkerConfig } from "./jobs.js";
+import { RetryLater, checkMediaJob, firstCutJob, packageJob, type WorkerConfig } from "./jobs.js";
 
 const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -42,7 +42,11 @@ async function runOne(): Promise<boolean> {
   console.log(`[worker] ${job.kind} ${job.id} attempt ${job.attempts}`);
   try {
     const result =
-      job.kind === "check-media" ? await checkMediaJob(sb, cfg, job.payload as { mediaId: string }) : await firstCutJob(sb, cfg, job as unknown as Parameters<typeof firstCutJob>[2]);
+      job.kind === "check-media"
+        ? await checkMediaJob(sb, cfg, job.payload as { mediaId: string })
+        : job.kind === "package"
+          ? await packageJob(sb, cfg, job as unknown as Parameters<typeof packageJob>[2])
+          : await firstCutJob(sb, cfg, job as unknown as Parameters<typeof firstCutJob>[2]);
     await sb.from("jobs").update({ status: "done", result: { ...result, elapsedMs: Date.now() - started }, locked_at: null, updated_at: new Date().toISOString() }).eq("id", job.id);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

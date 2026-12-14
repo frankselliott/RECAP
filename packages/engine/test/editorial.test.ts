@@ -219,6 +219,8 @@ describe("transcription adapters", () => {
   });
   it("selects the provider from configuration and rejects unknown ones", () => {
     expect(transcriberFromEnv({}).name).toBe("local-whisper");
+    expect(transcriberFromEnv({ OPENAI_API_KEY: "sk-test" }).name).toBe("openai-whisper-1");
+    expect(transcriberFromEnv({ OPENAI_API_KEY: "sk-test", TRANSCRIPTION_PROVIDER: "local-whisper" }).name).toBe("local-whisper");
     expect(transcriberFromEnv({ TRANSCRIPTION_PROVIDER: "elevenlabs-scribe" }).name).toBe("elevenlabs-scribe");
     expect(() => transcriberFromEnv({ TRANSCRIPTION_PROVIDER: "gpt-transcribe" })).toThrow(/Unknown/);
   });
