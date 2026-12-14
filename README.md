@@ -16,9 +16,9 @@ for the checklist, test evidence and what is blocked.
 | --- | --- |
 | 1. Prove a real film | Engine, transcription (local Whisper working; hosted adapters ready), editorial selection and the automatic first-cut job work end to end on **synthetic material** (computer voice, test patterns). A real editorial demonstration is blocked on consented footage; AI selection is waiting for Anthropic credentials (rule-based planner used meanwhile). |
 | 2. Branded production | Deterministic FFmpeg branded output for two associations. Canva: versioned component registry, per-association variants, social cards per story version with preflight and post-export layout checks, review and package wiring. Checked live on the Canva Test account through the Canva connector and end to end in the app with Canva simulated; **Story Studio's own Canva connection not yet run against the real account** (needs the integration's client ID and secret). See [docs/CANVA.md](docs/CANVA.md). |
-| 3. Contributor journey | Web app, private storage, secure links, resumable phone uploads, automatic checks and the automatic first cut work end to end locally (10 of 10 checks, synthetic material). Not yet deployed: needs a hosted Supabase project. |
+| 3. Contributor journey | Web app, private storage, secure links, resumable phone uploads, automatic checks and the automatic first cut work end to end locally (10 of 10 checks, synthetic material). Hosted Supabase project created (Free plan); migrations and the hosted smoke test are run from Elliott's computer ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)). |
 | 4. Review and repeatability | Review page with timecoded notes, a fact check against the brief, three-stage approval (RECAP, association, featured organisation via its own link) and an automatic publication package. A second fictional association produced its own branded first cut with no code change (12 of 12 checks, synthetic material). |
-| 5. Polish and demonstrate | Not started |
+| 5. Polish and demonstrate | Public leadership demo at `/demo` (no account, static files): a completed example made by the real pipeline and the real contributor screen in a simulated mode that uploads nothing. Focused revisions, written story and social drafts in the package, CSV/monthly exports and budget/outcome tracking, worker container, hosted configuration. See [docs/DEMO.md](docs/DEMO.md) and [docs/STATUS.md](docs/STATUS.md). |
 
 ## Layout
 
@@ -28,8 +28,9 @@ packages/engine   Media engine: EDL schema + validation, material checks, normal
                   adapters, story formats, editorial selection (Claude or rule-based),
                   automatic first-cut job (src/firstcut.ts, CLI in src/cli.ts)
 packages/studio   Shot library, brief generators, clip classification, readiness rules
-apps/web          Next.js app: editor pages and the contributor assignment page (/c/<link>)
-apps/worker       Job worker: automatic checks and first cuts
+apps/web          Next.js app: editor pages, contributor assignment (/c/<link>), featured-organisation
+                  review (/r/<link>) and the public leadership demo (/demo, static files only)
+apps/worker       Job worker: checks, first cuts, revisions, Canva cards, packages (Dockerfile)
 supabase/         Database schema, row-level security and storage policies
 workers/asr       Local speech-to-text with word timings (faster-whisper, CPU)
 scripts/          Fixture generation
@@ -54,14 +55,33 @@ Needs Docker for local Supabase.
 
 ```bash
 npx supabase start && npx supabase db reset      # schema + private storage bucket
-# put the printed API URL, anon key and service role key into apps/web/.env.local:
-#   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY
+# put the printed API URL and keys into apps/web/.env.local:
+#   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY
+#   (the legacy names NEXT_PUBLIC_SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY also work)
 npx tsx scripts/studio/seed.ts                   # illustrative demo data; prints sign-in and a contributor link
 npm run build -w @studio/web && npm run start -w @studio/web
 npm run worker                                   # in another terminal
 npx tsx scripts/studio/e2e-contributor.ts        # end-to-end contributor journey check
 npx tsx scripts/studio/e2e-review.ts             # review, approvals, package and a second association
+npx tsx scripts/studio/e2e-revise.ts             # focused revision makes version 2 without new uploads
+npx tsx scripts/studio/e2e-canva.ts              # Canva cards against a local fake of the Canva API
+npx tsx scripts/studio/build-demo.ts             # rebuilds the /demo completed example with the real pipeline
+npx tsx scripts/studio/e2e-demo.ts               # public demo: no account, nothing uploaded
 ```
+
+## Hosted Supabase
+
+Setup, the hosted smoke test and the worker container are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). In short:
+
+- `.env.hosted.local` (gitignored, from `.env.hosted.example`) holds the hosted profile; `npm run dev:hosted`,
+  `build:hosted`, `start:hosted`, `worker:hosted`, `grant-editor:hosted` and `hosted -- check` use it.
+- **Free plan: 50 MB per file.** The hosted profile sets `MAX_UPLOAD_BYTES=52428800`, so larger files are refused
+  in the browser and on the server before any upload starts. Phone interview video needs the **Pro plan with
+  Storage > Settings > global file size limit of at least 5 GB** (and `MAX_UPLOAD_BYTES` raised to match) before real use.
+- **Free projects pause after a week of inactivity**; restore from the dashboard before a demo.
+- Once deployed, set Authentication > URL Configuration **Site URL** to the app's address and add `https://<address>/**`
+  to **Redirect URLs**. The app signs in with email and password and has no Supabase auth callback route;
+  `/api/canva/callback` is registered with Canva, not Supabase.
 
 ## Configuration
 
@@ -75,3 +95,8 @@ npx tsx scripts/studio/e2e-review.ts             # review, approvals, package an
 | `CANVA_CLIENT_ID`, `CANVA_CLIENT_SECRET` | Canva Connect integration (server-side only) |
 | `CANVA_TOKEN_KEY` | 32 random bytes, base64: encrypts stored Canva tokens (server-side only) |
 | `CANVA_REGISTRY_PATH` | Optional JSON file replacing the built-in Canva component registry |
+| `NEXT_PUBLIC_SUPABASE_URL` / `SUPABASE_URL` | Supabase API URL (web / worker) |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Publishable key (browser-safe). Legacy fallback: `NEXT_PUBLIC_SUPABASE_ANON_KEY` |
+| `SUPABASE_SECRET_KEY` | Secret key, server and worker only. Legacy fallback: `SUPABASE_SERVICE_ROLE_KEY` |
+| `APP_URL` | Address the app is reached at; used for contributor links and the Canva redirect |
+| `MAX_UPLOAD_BYTES` | Largest single upload (default 4 GB). Must not exceed the Supabase project's file limit (Free: 50 MB) |
