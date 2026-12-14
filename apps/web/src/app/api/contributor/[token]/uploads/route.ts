@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { resolveLink } from "@/lib/contributor";
-import { env } from "@/lib/env";
+import { env, fmtBytes } from "@/lib/env";
 import { fail, json } from "@/lib/http";
 import { adminClient } from "@/lib/supabase/admin";
 
@@ -13,6 +13,8 @@ const Body = z.object({
   comment: z.string().max(1000).optional(),
 });
 
+const tooBig = (max: number) => `This file is larger than the ${fmtBytes(max)} limit. Please send a shorter clip or ask your coordinator.`;
+
 const ALLOWED = /\.(mp4|mov|m4v|mkv|webm|3gp|jpg|jpeg|png|heic|pdf|m4a|mp3|wav)$/i;
 
 /** Register an upload and return a short-lived signed, resumable (TUS) upload target. */
@@ -23,7 +25,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   if (!parsed.success) return fail("That upload request was not understood.");
   const b = parsed.data;
   if (!ALLOWED.test(b.name)) return fail("This type of file is not supported. Please upload video (MP4 or MOV), photos, audio or PDF.");
-  if (b.size > env.maxUploadBytes) return fail(`This file is larger than ${Math.round(env.maxUploadBytes / 1024 ** 3)} GB. Please trim it or ask your coordinator.`, 413);
+  if (b.size > env.maxUploadBytes) return fail(tooBig(env.maxUploadBytes), 413);
   const sb = adminClient();
   const { count } = await sb.from("media").select("id", { count: "exact", head: true }).eq("story_id", ctx.storyId);
   if ((count ?? 0) >= env.maxFilesPerStory) return fail("This assignment has reached its file limit. Ask your coordinator.", 429);

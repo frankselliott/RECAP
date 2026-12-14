@@ -51,8 +51,8 @@ export const DEMO_ASSOCIATIONS: DemoAssociation[] = [
 
 export function admin(): SupabaseClient {
   const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!key) throw new Error("SUPABASE_SERVICE_ROLE_KEY is not set");
+  const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) throw new Error("SUPABASE_SECRET_KEY (or the legacy SUPABASE_SERVICE_ROLE_KEY) is not set");
   if (!/127\.0\.0\.1|localhost/.test(url) && process.env.ALLOW_REMOTE_SEED !== "yes") throw new Error(`Refusing to seed a non-local Supabase (${url}). Set ALLOW_REMOTE_SEED=yes for a disposable demo project.`);
   return createClient(url, key, { auth: { persistSession: false } });
 }
@@ -77,8 +77,7 @@ export async function ensureReviewer(sb: SupabaseClient, slug: string, assocId: 
 
 export async function ensureEditor(sb: SupabaseClient): Promise<string> {
   const id = await ensureUser(sb, DEMO_EDITOR.email);
-  await sb.from("memberships").upsert({ user_id: id, association_id: null, roles: ["recap_editor"] }, { onConflict: "user_id,association_id" });
-  // A null association_id is not covered by the unique constraint, so de-duplicate explicitly.
+  // A null association_id is not covered by the table's unique constraint: check, then insert.
   const rows = must(await sb.from("memberships").select("user_id").eq("user_id", id).is("association_id", null), "memberships");
   if (rows.length === 0) await sb.from("memberships").insert({ user_id: id, association_id: null, roles: ["recap_editor"] });
   return id;
@@ -88,8 +87,10 @@ export async function ensureAssociation(sb: SupabaseClient, a: DemoAssociation, 
   const existing = await sb.from("associations").select("id").eq("slug", a.slug).maybeSingle();
   const id = existing.data?.id ?? must(await sb.from("associations").insert({ slug: a.slug, name: a.name, country: a.country, illustrative: true, default_language: "en", website: a.website, cta_headline: a.cta.headline, cta_action: a.cta.action }).select("id").single(), "association").id;
   await sb.from("associations").update({ website: a.website, cta_headline: a.cta.headline, cta_action: a.cta.action }).eq("id", id);
-  const logoPath = `${id}/brand/${a.brand.logo}`;
-  await sb.storage.from("media").upload(logoPath, await readFile(resolve(fixturesDir, a.brand.logo)), { contentType: "image/png", upsert: true });
+  // The placeholder logo comes from `npm run fixtures`; without it the brand simply has no logo.
+  const logoFile = await readFile(resolve(fixturesDir, a.brand.logo)).catch(() => null);
+  const logoPath = logoFile ? `${id}/brand/${a.brand.logo}` : undefined;
+  if (logoFile && logoPath) await sb.storage.from("media").upload(logoPath, logoFile, { contentType: "image/png", upsert: true });
   const have = await sb.from("brand_profiles").select("id").eq("association_id", id).limit(1);
   if (!have.data?.length) {
     const profile = {
@@ -99,7 +100,7 @@ export async function ensureAssociation(sb: SupabaseClient, a: DemoAssociation, 
       displayName: a.name,
       colours: { primary: a.brand.primary, accent: a.brand.accent, text: a.brand.text, background: a.brand.background },
       typography: { headingFont: a.brand.heading, bodyFont: a.brand.body },
-      logoPath,
+      ...(logoPath ? { logoPath } : {}),
       lowerThird: { style: a.brand.lowerThird, position: a.brand.lowerThird === "bar" ? "bottom-left" : "bottom-center" },
       captions: { style: a.brand.captions, maxCharsPerLine: 38, maxLines: 2 },
       endCard: { durationSec: 3, showLogo: true },

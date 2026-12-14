@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { SHOT_LIBRARY, type Brief, type ShotTypeId } from "@studio/core";
 import { resolveLink } from "@/lib/contributor";
+import { env } from "@/lib/env";
 import { loadAssignment } from "@/lib/assignment";
 import { ContributorAssignment, type ShotCardData } from "./assignment";
 
@@ -56,6 +57,7 @@ export default async function ContributorPage({ params }: { params: Promise<{ to
       initialLinks={a.links}
       submittedAt={a.link.submittedAt}
       lastJobStatus={a.lastJob?.status ?? null}
+      maxUploadBytes={env.maxUploadBytes}
     />
   );
 }

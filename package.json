@@ -12,6 +12,12 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "fixtures": "bash scripts/make-fixtures.sh",
     "dev": "npm run dev -w @studio/web",
-    "worker": "npm run start -w @studio/worker"
+    "worker": "npm run start -w @studio/worker",
+    "dev:hosted": "node --env-file=.env.hosted.local node_modules/next/dist/bin/next dev apps/web",
+    "build:hosted": "node --env-file=.env.hosted.local node_modules/next/dist/bin/next build --webpack apps/web",
+    "start:hosted": "node --env-file=.env.hosted.local node_modules/next/dist/bin/next start apps/web",
+    "worker:hosted": "node --env-file=.env.hosted.local --import tsx apps/worker/src/index.ts",
+    "grant-editor:hosted": "node --env-file=.env.hosted.local --import tsx scripts/studio/grant-editor.ts",
+    "hosted": "node --env-file=.env.hosted.local --import tsx scripts/studio/hosted.ts"
   }
 }

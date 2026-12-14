@@ -10,10 +10,10 @@
   "dependencies": {
     "@studio/core": "0.1.0",
     "@studio/engine": "0.1.0",
-    "@supabase/supabase-js": "^2.120.0"
+    "@supabase/supabase-js": "^2.120.0",
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
-    "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   }
 }

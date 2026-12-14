@@ -14,8 +14,8 @@ import { canvaJob } from "./canva-job.js";
 import { reviseJob } from "./revise-job.js";
 
 const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
-const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-if (!key) throw new Error("SUPABASE_SERVICE_ROLE_KEY is required");
+const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+if (!key) throw new Error("SUPABASE_SECRET_KEY (or the legacy SUPABASE_SERVICE_ROLE_KEY) is required");
 const sb = createClient(url, key, { auth: { persistSession: false } });
 const workerId = `${hostname()}-${process.pid}`;
 

@@ -68,6 +68,8 @@ export function ContributorAssignment(p: {
   lastJobStatus: string | null;
   /** Leadership demo: everything stays in this browser. Nothing is uploaded, stored or processed. */
   simulate?: boolean;
+  /** Largest single file the server accepts; checked here first so nobody waits for an upload that will fail. */
+  maxUploadBytes?: number;
 }) {
   const [media, setMedia] = useState(p.initialMedia);
   const [links, setLinks] = useState(p.initialLinks);
@@ -167,8 +169,15 @@ export function ContributorAssignment(p: {
 
   const addFiles = useCallback(
     async (files: FileList | File[], requirementIds: string[]) => {
-      if (p.simulate) return simulateAdd(files, requirementIds);
-      for (const file of Array.from(files)) {
+      const max = p.maxUploadBytes;
+      const fits = Array.from(files).filter((file) => {
+        if (!max || file.size <= max) return true;
+        const mb = max >= 1024 ** 3 ? `${+(max / 1024 ** 3).toFixed(1)} GB` : `${Math.round(max / 1024 ** 2)} MB`;
+        setUploads((u) => ({ ...u, [`err-${file.name}`]: { name: file.name, sent: 0, total: file.size, state: "error", message: `This file is larger than the ${mb} limit, so it was not sent. Please film a shorter clip or ask your coordinator.`, requirementIds } }));
+        return false;
+      });
+      if (p.simulate) return simulateAdd(fits, requirementIds);
+      for (const file of fits) {
         const r = await fetch(`${api}/uploads`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: file.name, size: file.size, mime: file.type, requirementIds }) });
         const j = await r.json();
         if (!r.ok) {
@@ -179,7 +188,7 @@ export function ContributorAssignment(p: {
       }
       refresh();
     },
-    [api, refresh, startTus, p.simulate, simulateAdd],
+    [api, refresh, startTus, p.simulate, simulateAdd, p.maxUploadBytes],
   );
 
   const retry = (id: string) => active.current[id]?.start();
@@ -390,7 +399,7 @@ function UploadRow({ id, u, onRetry }: { id: string; u: Progress; onRetry: (id: 
     <div className="border-t border-line px-3 py-2 text-sm" aria-live="polite">
       <div className="flex justify-between gap-2">
         <span className="truncate">{u.name}</span>
-        <span className="shrink-0 text-ink-soft">{u.state === "done" ? "Uploaded" : u.state === "error" ? "Stopped" : `${pct}%`}</span>
+        <span className="shrink-0 text-ink-soft">{u.state === "done" ? "Uploaded" : u.state === "error" ? (id.startsWith("err-") ? "Not sent" : "Stopped") : `${pct}%`}</span>
       </div>
       {u.state !== "done" && (
         <div className="mt-1 h-1.5 rounded-full bg-line">
