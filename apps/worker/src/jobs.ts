@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { assessReadiness, socialCopyMarkdown, suggestClassification, writtenStory, type ShotTypeId } from "@studio/core";
+import { assessReadiness, mediaRelease, socialCopyMarkdown, suggestClassification, writtenStory, type ShotTypeId } from "@studio/core";
 import {
   AnthropicPlanner,
   BrandProfileSchema,
@@ -276,8 +276,15 @@ export async function packageJob(sb: SupabaseClient, cfg: WorkerConfig, job: { i
     illustrative: !!story.illustrative,
     ...(impact?.confirmedBy ? { confirmedImpact: impact } : {}),
   };
-  await writeFile(join(root, "written-story.md"), writtenStory(writeup));
-  await writeFile(join(root, "social-copy.md"), socialCopyMarkdown(writeup));
+  // Only the outputs the commissioner asked for; older stories without a choice get all of them.
+  const wanted = new Set<string>((story.request as { outputs?: string[] } | null)?.outputs ?? ["video", "social", "article", "release"]);
+  const written: string[] = [];
+  if (wanted.has("article")) written.push("written-story.md");
+  if (wanted.has("social")) written.push("social-copy.md");
+  if (wanted.has("release")) written.push("media-release.md");
+  if (wanted.has("article")) await writeFile(join(root, "written-story.md"), writtenStory(writeup));
+  if (wanted.has("social")) await writeFile(join(root, "social-copy.md"), socialCopyMarkdown(writeup));
+  if (wanted.has("release")) await writeFile(join(root, "media-release.md"), mediaRelease(writeup));
   const record = {
     story: { id: story.id, title: story.title, association: assocName, illustrative: story.illustrative },
     render: { id: render.id, version: render.version, method: render.method },
@@ -286,7 +293,7 @@ export async function packageJob(sb: SupabaseClient, cfg: WorkerConfig, job: { i
     approvals: approvals ?? [],
     factChecks: checks ?? [],
     contributorConsent: (links ?? []).map((l) => ({ label: l.label, consentAt: l.processing_consent_at, submittedAt: l.submitted_at })),
-    files: [...included, "story.md", "written-story.md", "social-copy.md"],
+    files: [...included, "story.md", ...written],
     canva: canva ? { status: canva.status, designId: canva.design_id, confirmedAt: canva.confirmed_at } : null,
     builtAt: new Date().toISOString(),
   };

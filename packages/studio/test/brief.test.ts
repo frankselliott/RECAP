@@ -89,3 +89,12 @@ describe("Claude brief (stubbed client)", () => {
     expect(r.model).toBe("claude-opus-5-5");
   });
 });
+
+import { TemplateBriefGenerator as TBG, OUTPUT_LABELS } from "../src/brief.js";
+describe("outputs and interview language", () => {
+  it("lists only the outputs asked for and flags subtitles in another language", async () => {
+    const { brief } = await new TBG().generate({ associationId: "a", associationName: "Stride", format: "member-story", whatIsHappening: "A family in Ho Chi Minh City got rooftop solar on finance.", audience: "Homeowners", desiredOutcome: "Ask an installer the right questions", targetDate: "2027-01-10", outputs: ["video", "release"], interviewLanguage: "vi" });
+    expect(brief.proposedOutputs).toEqual([OUTPUT_LABELS.video.delivers, OUTPUT_LABELS.release.delivers]);
+    expect(brief.uncertainties.join(" ")).toMatch(/Vietnamese.*fluent speaker/);
+  });
+});

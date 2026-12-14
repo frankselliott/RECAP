@@ -13,6 +13,16 @@ import { listOf, storySubjects, the } from "./subjects.js";
 export const CAPTURE_METHODS = ["guided-phone", "film-crew", "remote-interview", "existing-material"] as const;
 export const ENTRY_POINTS = ["recap-identified", "association-proposed", "existing-material"] as const;
 
+/** What the commissioner wants made from the story. */
+export const OUTPUTS = ["video", "social", "article", "release"] as const;
+export type OutputId = (typeof OUTPUTS)[number];
+export const OUTPUT_LABELS: Record<OutputId, { name: string; delivers: string }> = {
+  video: { name: "Video", delivers: "Short documentary film (45–90 s), 16:9 and 9:16, with a subtitle file and thumbnail" },
+  social: { name: "Social media story", delivers: "Social post copy: a quote post, a short post and a longer LinkedIn post, with the vertical film" },
+  article: { name: "Web article", delivers: "Short written story for the website, built from the verbatim quotes" },
+  release: { name: "Media release", delivers: "Draft media release with quotes, background and a media contact to fill in" },
+};
+
 export const StoryRequestSchema = z.object({
   associationId: z.string().min(1),
   associationName: z.string().min(1),
@@ -27,6 +37,8 @@ export const StoryRequestSchema = z.object({
   existingFootage: z.string().max(2000).optional(),
   interviewSubjects: z.string().max(1000).optional(),
   language: z.string().default("en"),
+  /** Language people will most likely speak on camera (ISO code), when it isn't the brief's language. */
+  interviewLanguage: z.string().max(8).optional(),
   sensitivities: z.string().max(2000).optional(),
   /** Association preferences learned from earlier stories, e.g. "audio is often noisy". */
   associationNotes: z.string().max(2000).optional(),
@@ -40,6 +52,10 @@ export const StoryRequestSchema = z.object({
     )
     .max(6)
     .optional(),
+  /** What to make. Absent on older stories, which get every output. */
+  outputs: z.array(z.enum(OUTPUTS)).min(1).max(4).optional(),
+  /** The broad kind of story chosen before the organisation's profile filled in the detail. */
+  storyIdea: z.string().max(120).optional(),
   /** What the editor wants changed when asking for a redraft. Data, not instructions to the model. */
   redraftNote: z.string().max(1000).optional(),
 });
@@ -109,6 +125,9 @@ const QUESTION_BANK: Record<"member-story" | "deal-barrier", Array<{ q: string; 
   ],
 };
 
+const LANGUAGE_NAMES: Record<string, string> = { en: "English", vi: "Vietnamese", bn: "Bangla", id: "Indonesian", hi: "Hindi", ta: "Tamil", fil: "Filipino", th: "Thai", ms: "Malay" };
+export const languageName = (code: string) => LANGUAGE_NAMES[code] ?? code;
+
 /**
  * Template brief from the format. Uses the commissioner's words verbatim for
  * story-specific content and states plainly what an editor must still decide.
@@ -161,6 +180,7 @@ export class TemplateBriefGenerator implements BriefGenerator {
       "Who will be interviewed has not been confirmed." + (req.interviewSubjects ? ` Suggested: ${req.interviewSubjects}.` : ""),
       "The story's outcome is not assumed; the edit will follow what the speaker actually says.",
     ];
+    if (req.interviewLanguage && req.interviewLanguage !== req.language) uncertainties.push(`Interviews are likely to be in ${languageName(req.interviewLanguage)}. Subtitles and any translated quotes must be checked by a fluent speaker before publication.`);
     if (!req.knownFacts) uncertainties.push("No verified facts were supplied. Any figure mentioned on camera must be checked before publication.");
     const brief: Brief = {
       summary: req.whatIsHappening,
@@ -173,7 +193,7 @@ export class TemplateBriefGenerator implements BriefGenerator {
       interviewQuestions: questions,
       shots,
       evidenceRequirements: [...fmt.accuracyRisks.map((r) => `Check: ${r}`), ...(req.knownFacts ? [`Confirm the supplied facts with a source: ${req.knownFacts}`] : [])],
-      proposedOutputs: ["Short documentary film (45–90 s), 16:9 and 9:16", "Subtitle file", "Short written story", "Social post copy", "Branded thumbnail"],
+      proposedOutputs: req.outputs?.length ? OUTPUTS.filter((o) => req.outputs!.includes(o)).map((o) => OUTPUT_LABELS[o].delivers) : ["Short documentary film (45–90 s), 16:9 and 9:16", "Subtitle file", "Short written story", "Social post copy", "Branded thumbnail"],
       safetyAndPermissions: [
         "Everyone who appears on camera agrees to be filmed and to the film being published by the association.",
         "Do not climb onto roofs or enter restricted areas; film installations from a safe place.",

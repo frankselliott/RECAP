@@ -87,3 +87,39 @@ export function socialCopyMarkdown(i: WriteupInput): string {
 }
 
 export const sortByPurpose = <T extends { purpose: string }>(xs: T[]) => [...xs].sort((a, b) => ORDER.indexOf(a.purpose) - ORDER.indexOf(b.purpose));
+
+/**
+ * Draft media release, built from the same approved material as the written story.
+ * Quotes are verbatim; the date, city and media contact are left for the association
+ * to fill, because Story Studio does not know them and must not invent them.
+ */
+export function mediaRelease(i: WriteupInput): string {
+  const k = keyLine(i.lines);
+  const rest = i.lines.filter((l) => l !== k && l.text.length <= 320).slice(0, 2);
+  return [
+    "# MEDIA RELEASE (DRAFT)",
+    "",
+    i.illustrative ? "_Illustrative demonstration. Not a real release and not for distribution._\n" : "",
+    `_Draft for ${i.associationName}'s communications lead. Quotes are word for word as transcribed: check each against the film. Nothing has been sent._`,
+    "",
+    `## ${i.title}`,
+    "",
+    `**[City], [date]**: ${i.summary.trim()}`,
+    "",
+    k ? `${cap(who(k))} said: ${quote(k.text)}` : "(No quotes in the approved film yet.)",
+    "",
+    ...rest.flatMap((l) => [`${l.speaker && l.speaker === k?.speaker ? cap(l.speaker.split(" ")[0] ?? "") + " added" : cap(who(l)) + " said"}: ${quote(l.text)}`, ""]),
+    i.confirmedImpact ? `${i.confirmedImpact.value} ${i.confirmedImpact.description} (${i.confirmedImpact.sourcePeriod}).\n` : "",
+    "The full film is available to media on request.",
+    "",
+    "**Ends**",
+    "",
+    `### About ${i.associationName}`,
+    "[Two sentences on the organisation, in its own words.]",
+    i.website ? i.website : "",
+    "",
+    "### Media contact",
+    "[Name, role, phone, email]",
+    "",
+  ].filter((l, n, a) => !(l === "" && a[n - 1] === "")).join("\n");
+}

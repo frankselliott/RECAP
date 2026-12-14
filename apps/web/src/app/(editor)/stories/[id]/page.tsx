@@ -450,7 +450,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
         </section>
       ) : (
         <details id="brief" className={`${fold} scroll-mt-4`} open={stage === 1 && !media?.length && !send}>
-          <summary className="cursor-pointer p-4 font-medium">Brief · approved · {brief.shots.filter((s) => s.status === "essential").length} essential shots</summary>
+          <summary className="cursor-pointer p-4 font-medium"><h2 className="inline text-base font-medium">Brief · approved · {brief.shots.filter((s) => s.status === "essential").length} essential shots</h2></summary>
           <div className="px-5 pb-5">{briefReadOnly}{briefChecks}<p className="mt-4 text-sm"><a href={`/stories/${id}/print`} target="_blank" rel="noreferrer" className="underline">Printable brief</a></p></div>
         </details>
       )}
