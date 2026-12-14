@@ -6,3 +6,10 @@ fixtures/media/
 .env
 .env.local
 .venv-asr/
+.worker/
+.worker-e2e/
+supabase/.temp/
+supabase/.branches/
+.next/
+*.tsbuildinfo
+next-env.d.ts

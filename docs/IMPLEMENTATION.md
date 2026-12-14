@@ -35,6 +35,40 @@ Legend: ✅ done and tested · 🟡 partly done · ⛔ blocked · ⬜ not starte
 | Branded thumbnail | ✅ (FFmpeg) / 🟡 (Canva) | `src/thumbnail.ts`: clean source frame (no burned captions), primary-colour band, heading font, logo |
 | Production method disclosed | ✅ | Disclosure line and `branded-outputs.json` say FFmpeg or Canva and why Canva was not used; a local render is never labelled as a Canva export |
 
+## Gate 3: Prove the contributor journey
+
+Run locally against Supabase (Postgres, Auth, private Storage) started with the Supabase CLI, the
+Next.js app (`apps/web`, production build) and the worker (`apps/worker`). Material is synthetic.
+
+| Item | State | Evidence / notes |
+| --- | --- | --- |
+| Commissioning: story request → brief with questions, shot cards and reasons | ✅ (template) / 🟡 (Claude) | `packages/studio/src/brief.ts`, `brief-anthropic.ts`. Template generator tested; the Claude generator is built but waiting for credentials. Commissioner text is passed as data, never as instructions |
+| Visual shot cards (original diagrams, framing, sound, tips, alternatives) | ✅ | `packages/studio/src/shots.ts`; phone screenshot in project files |
+| Tenant isolation, private media, server-side authorisation | ✅ | Row-level security on every table (`supabase/migrations`); private `media` bucket; e2e proves an unsigned public URL does not serve a render |
+| Scoped, expiring, revocable contributor links | ✅ | Only a SHA-256 of the 32-byte secret is stored; e2e: revoked, expired and malformed links refused; one story's link cannot touch another story's media |
+| Mobile uploads, resumable (TUS, 6 MB chunks), re-signed after expiry | ✅ | e2e: upload cut at 12 MB of 37 MB, server offset confirmed, finishing early refused (409), resumed from 12 MB with a fresh signature, stored bytes match by SHA-256 |
+| Bulk delivery with suggested classification | ✅ | Unlabelled clips are linked to the best-matching shot as a recorded suggestion. An e2e run caught a silent "close-up" clip being suggested as an interview; fixed (close-ups are interviews only when speech is detected) |
+| Automatic checks | ✅ | `check-media` jobs in the worker; results shown to the contributor in plain language |
+| "I've finished": consent, missing-shot feedback, one first cut per set of material | ✅ | e2e: missing essential shot named and nothing started; no consent refused; second press does not start a second job (deduplicated in the database) |
+| Automatic first cut from uploaded material | ✅ | e2e: worker produced landscape and vertical films, subtitles and thumbnail, stored privately and recorded against the story (story → first-cut-ready) |
+| Durable job queue with retries | ✅ | `claim_job` (skip-locked, lock expiry); processing failures retry with backoff, then mark the story failed; waiting on checks does not count as an attempt |
+
+Run it: `scripts/studio/seed.ts` (demo editor, two illustrative associations, a story and a link)
+and `scripts/studio/e2e-contributor.ts` (10 checks). Both refuse to run against a non-local Supabase.
+
+### Bugs found and fixed during Gate 3
+
+* The rule-based planner used whichever interview came first, so a silent clip could block the cut. It now uses the interview with the most usable speech (unit test added).
+* A processing failure was recorded as a finished job. It now goes back to the queue for retry.
+* Local transcription now finds the repository's `.venv-asr` automatically.
+
+### Latest Gate 3 run (2026-12-14)
+
+```
+scripts/studio/e2e-contributor.ts: 10 passed, 0 failed
+packages/studio: 13 passed; packages/engine editorial: 17 passed
+```
+
 ### Sources read (2026-12-14)
 
 * recap.asia: read. RECAP describes itself as the peak industry forum for renewable energy in the Asia-Pacific, initiated by the Smart Energy Council and launched at COP29 (2024), with headquarters planned for Indonesia.

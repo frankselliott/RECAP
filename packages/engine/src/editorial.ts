@@ -284,9 +284,10 @@ export class RuleBasedPlanner implements Planner {
   readonly name = "rule-based";
   async plan(input: PlanningInput): Promise<PlanResult> {
     const f = FORMATS[input.story.format];
-    const iv = input.interviews[0];
-    if (!iv) throw new PlanningError("At least one interview is needed for a first cut.");
-    const units = speechUnits(iv.asset.id, iv.transcript.words).filter((u) => u.words.length >= 4 && u.end - u.start >= 1.5);
+    if (!input.interviews.length) throw new PlanningError("At least one interview is needed for a first cut.");
+    // Use the interview with the most usable speech (a mislabelled silent clip must not win by coming first).
+    const usable = (iv: (typeof input.interviews)[number]) => speechUnits(iv.asset.id, iv.transcript.words).filter((u) => u.words.length >= 4 && u.end - u.start >= 1.5);
+    const units = input.interviews.map(usable).reduce((best, u) => (u.reduce((s, x) => s + x.end - x.start, 0) > best.reduce((s, x) => s + x.end - x.start, 0) ? u : best), [] as SpeechUnit[]);
     if (!units.length) throw new PlanningError("The interview has no complete statements long enough to use.");
     // Spread picks across the interview to follow its arc, staying near the ideal length.
     const purposes = f.structure.map((s) => s.purpose);

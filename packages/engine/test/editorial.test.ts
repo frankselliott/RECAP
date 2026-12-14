@@ -147,6 +147,11 @@ describe("rule-based planner (no AI)", () => {
     expect(r.provenance.editorNotes.join(" ")).toMatch(/without AI/);
     expect(validateEdl(assemble(r.plan)).ok).toBe(true);
   });
+  it("uses the interview with usable speech even when a silent clip is listed first", async () => {
+    const silent: Asset = { ...interview, id: "int-silent", path: "x/silent.mp4", durationSec: 10 };
+    const r = await new RuleBasedPlanner().plan({ ...input, interviews: [{ asset: silent, speaker: { name: "Placeholder" }, transcript: { provider: "test", model: "t", language: "en", words: [] } }, ...input.interviews] });
+    expect(r.plan.excerpts.every((a) => a.assetId === "int-a")).toBe(true);
+  });
 });
 
 describe("Anthropic planner (stubbed client, no network)", () => {

@@ -16,7 +16,7 @@ for the checklist, test evidence and what is blocked.
 | --- | --- |
 | 1. Prove a real film | Engine, transcription (local Whisper working; hosted adapters ready), editorial selection and the automatic first-cut job work end to end on **synthetic material** (computer voice, test patterns). A real editorial demonstration is blocked on consented footage; AI selection is waiting for Anthropic credentials (rule-based planner used meanwhile). |
 | 2. Branded production | Canva Connect adapter built to the documented API and tested against a fake of it; **real Canva not yet tested** (no credentials). Deterministic FFmpeg branded fallback tested for two different associations. See [docs/CANVA.md](docs/CANVA.md). |
-| 3. Contributor journey | Not started |
+| 3. Contributor journey | Web app, private storage, secure links, resumable phone uploads, automatic checks and the automatic first cut work end to end locally (10 of 10 checks, synthetic material). Not yet deployed: needs a hosted Supabase project. |
 | 4. Review and repeatability | Not started |
 | 5. Polish and demonstrate | Not started |
 
@@ -27,6 +27,10 @@ packages/engine   Media engine: EDL schema + validation, material checks, normal
                   documentary assembler, FFmpeg renderer, subtitle export, transcription
                   adapters, story formats, editorial selection (Claude or rule-based),
                   automatic first-cut job (src/firstcut.ts, CLI in src/cli.ts)
+packages/studio   Shot library, brief generators, clip classification, readiness rules
+apps/web          Next.js app: editor pages and the contributor assignment page (/c/<link>)
+apps/worker       Job worker: automatic checks and first cuts
+supabase/         Database schema, row-level security and storage policies
 workers/asr       Local speech-to-text with word timings (faster-whisper, CPU)
 scripts/          Fixture generation
 docs/             Implementation checklist and findings
@@ -42,6 +46,20 @@ python3 -m venv .venv-asr && .venv-asr/bin/pip install -r workers/asr/requiremen
 npm run fixtures          # generates SYNTHETIC placeholder clips into fixtures/media (gitignored); needs espeak-ng for the computer-voice interview
 npm test                  # unit + media integration tests
 npx tsx packages/engine/test/render-fixture.ts   # renders out/story-fixture-1/*.mp4 for inspection
+```
+
+## Running the web app locally
+
+Needs Docker for local Supabase.
+
+```bash
+npx supabase start && npx supabase db reset      # schema + private storage bucket
+# put the printed API URL, anon key and service role key into apps/web/.env.local:
+#   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY
+npx tsx scripts/studio/seed.ts                   # illustrative demo data; prints sign-in and a contributor link
+npm run build -w @studio/web && npm run start -w @studio/web
+npm run worker                                   # in another terminal
+npx tsx scripts/studio/e2e-contributor.ts        # end-to-end contributor journey check
 ```
 
 ## Configuration

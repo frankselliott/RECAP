@@ -1,0 +1,407 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import * as tus from "tus-js-client";
+
+export interface ShotCardData {
+  id: string;
+  key: string;
+  shotType: string;
+  status: "essential" | "helpful" | "optional";
+  waived: boolean;
+  title: string;
+  diagram: string;
+  whatToFilm: string;
+  why: string;
+  duration: { min: number; ideal: number };
+  framing: string;
+  audio: string;
+  tips: string[];
+  alternatives: string[];
+  technical: string;
+  questions: Array<{ id: string; question: string; followUps: string[] }>;
+}
+
+interface Finding {
+  code: string;
+  severity: "failure" | "warning";
+  message: string;
+  advice?: string;
+}
+interface MediaRow {
+  id: string;
+  original_name: string;
+  size_bytes: number | null;
+  role: string;
+  status: string;
+  check_report: { findings?: Finding[] } | null;
+  comment: string | null;
+}
+interface LinkRow {
+  media_id: string;
+  requirement_id: string;
+}
+interface Progress {
+  name: string;
+  sent: number;
+  total: number;
+  state: "uploading" | "paused" | "error" | "done";
+  message?: string;
+  requirementIds: string[];
+}
+
+const STATUS_LABEL = { essential: "Essential", helpful: "Helpful", optional: "Optional" } as const;
+const CHUNK = 6 * 1024 * 1024; // Supabase resumable uploads use 6 MB chunks
+
+export function ContributorAssignment(p: {
+  token: string;
+  associationName: string;
+  illustrative: boolean;
+  brandColour: string;
+  title: string;
+  summary: string;
+  safety: string[];
+  cards: ShotCardData[];
+  initialMedia: MediaRow[];
+  initialLinks: LinkRow[];
+  submittedAt: string | null;
+  lastJobStatus: string | null;
+}) {
+  const [media, setMedia] = useState(p.initialMedia);
+  const [links, setLinks] = useState(p.initialLinks);
+  const [uploads, setUploads] = useState<Record<string, Progress>>({});
+  const [consent, setConsent] = useState(false);
+  const [submit, setSubmit] = useState<{ state: "idle" | "sending" | "started" | "missing" | "already"; missing?: string[] }>({ state: p.submittedAt && p.lastJobStatus ? "started" : "idle" });
+  const [online, setOnline] = useState(true);
+  const api = `/api/contributor/${p.token}`;
+  const active = useRef<Record<string, tus.Upload>>({});
+
+  const refresh = useCallback(async () => {
+    const r = await fetch(`${api}/status`, { cache: "no-store" });
+    if (!r.ok) return;
+    const s = await r.json();
+    setMedia(s.media);
+    setLinks(s.links);
+  }, [api]);
+
+  useEffect(() => {
+    const t = setInterval(refresh, 5000);
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    setOnline(navigator.onLine);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, [refresh]);
+
+  const startTus = useCallback(
+    (file: File, mediaId: string, target: { endpoint: string; signature: string; bucket: string; objectName: string; anonKey: string }, requirementIds: string[]) => {
+      const set = (patch: Partial<Progress>) => setUploads((u) => ({ ...u, [mediaId]: { ...(u[mediaId] ?? { name: file.name, sent: 0, total: file.size, state: "uploading", requirementIds }), ...patch } }));
+      set({ state: "uploading" });
+      const up = new tus.Upload(file, {
+        endpoint: target.endpoint,
+        chunkSize: CHUNK,
+        retryDelays: [0, 1000, 3000, 5000, 10000, 20000, 30000],
+        headers: { "x-signature": target.signature, apikey: target.anonKey },
+        uploadDataDuringCreation: true,
+        removeFingerprintOnSuccess: true,
+        // Resume across page reloads: the fingerprint ties this file to this media row.
+        fingerprint: async (f) => ["studio", mediaId, (f as File).name, (f as File).size, (f as File).lastModified].join("-"),
+        metadata: { bucketName: target.bucket, objectName: target.objectName, contentType: file.type || "application/octet-stream", cacheControl: "3600" },
+        onProgress: (sent, total) => set({ sent, total }),
+        onError: async (err) => {
+          const status = (err as tus.DetailedError).originalResponse?.getStatus?.();
+          if (status === 403 || status === 401) {
+            // Signature expired during a long interruption: get a fresh one and carry on from where we were.
+            const r = await fetch(`${api}/uploads/${mediaId}/sign`, { method: "POST" });
+            if (r.ok) {
+              const j = await r.json();
+              if (j.upload) return startTus(file, mediaId, j.upload, requirementIds);
+            }
+          }
+          set({ state: "error", message: "The upload stopped. It will continue from where it stopped when you tap Retry." });
+        },
+        onSuccess: async () => {
+          set({ state: "done", sent: file.size });
+          for (let i = 0; i < 5; i++) {
+            const r = await fetch(`${api}/uploads/${mediaId}/complete`, { method: "POST" });
+            if (r.ok) break;
+            await new Promise((res) => setTimeout(res, 1500));
+          }
+          refresh();
+        },
+      });
+      active.current[mediaId] = up;
+      up.findPreviousUploads().then((prev) => {
+        if (prev.length) up.resumeFromPreviousUpload(prev[0]!);
+        up.start();
+      });
+    },
+    [api, refresh],
+  );
+
+  const addFiles = useCallback(
+    async (files: FileList | File[], requirementIds: string[]) => {
+      for (const file of Array.from(files)) {
+        const r = await fetch(`${api}/uploads`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: file.name, size: file.size, mime: file.type, requirementIds }) });
+        const j = await r.json();
+        if (!r.ok) {
+          setUploads((u) => ({ ...u, [`err-${file.name}`]: { name: file.name, sent: 0, total: file.size, state: "error", message: j.error, requirementIds } }));
+          continue;
+        }
+        startTus(file, j.mediaId, j.upload, requirementIds);
+      }
+      refresh();
+    },
+    [api, refresh, startTus],
+  );
+
+  const retry = (id: string) => active.current[id]?.start();
+
+  const removeTake = async (id: string) => {
+    await fetch(`${api}/uploads/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ remove: true }) });
+    refresh();
+  };
+
+  const finish = async () => {
+    setSubmit({ state: "sending" });
+    const r = await fetch(`${api}/submit`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ consent: true }) });
+    const j = await r.json();
+    if (j.started) setSubmit({ state: "started" });
+    else if (j.alreadyRunning) setSubmit({ state: "already" });
+    else setSubmit({ state: "missing", missing: j.missing });
+  };
+
+  const mediaFor = (reqId: string) => media.filter((m) => links.some((l) => l.requirement_id === reqId && l.media_id === m.id));
+  const essential = p.cards.filter((c) => c.status === "essential");
+  const covered = essential.filter((c) => c.waived || mediaFor(c.id).some((m) => m.status !== "unusable")).length;
+  const uploading = Object.values(uploads).some((u) => u.state === "uploading");
+  const unlinked = media.filter((m) => !links.some((l) => l.media_id === m.id));
+
+  return (
+    <main className="mx-auto max-w-xl pb-28">
+      <header className="px-5 pt-6 pb-5" style={{ borderTop: `6px solid ${p.brandColour}` }}>
+        <p className="text-sm font-medium text-ink-soft">{p.associationName}</p>
+        <h1 className="mt-1 font-serif text-[1.7rem] leading-tight">{p.title}</h1>
+        {p.illustrative && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs font-medium">Illustrative demonstration assignment</p>}
+        <p className="mt-3 text-[15px] leading-relaxed text-ink-soft">{p.summary}</p>
+        <div className="mt-4" aria-live="polite">
+          <div className="flex justify-between text-sm">
+            <span className="font-medium">What to film</span>
+            <span>
+              {covered} of {essential.length} essential shots added
+            </span>
+          </div>
+          <div className="mt-1.5 h-2 rounded-full bg-line">
+            <div className="h-2 rounded-full transition-all" style={{ width: `${essential.length ? (covered / essential.length) * 100 : 100}%`, background: p.brandColour }} />
+          </div>
+        </div>
+        {!online && <p className="mt-3 rounded bg-alert-soft px-3 py-2 text-sm">You are offline. Uploads will continue when you reconnect.</p>}
+      </header>
+
+      <ol className="space-y-4 px-3">
+        {p.cards.map((c, i) => (
+          <li key={c.id}>
+            <ShotCard card={c} index={i + 1} media={mediaFor(c.id)} uploads={Object.entries(uploads).filter(([, u]) => u.requirementIds.includes(c.id))} onAdd={(f) => addFiles(f, [c.id])} onRetry={retry} onRemove={removeTake} />
+          </li>
+        ))}
+      </ol>
+
+      <section className="mx-3 mt-6 rounded-lg border border-line bg-card p-4">
+        <h2 className="font-medium">Delivering lots of files?</h2>
+        <p className="mt-1 text-sm text-ink-soft">Film crews and editors can add everything at once. The team will sort clips to shots; you don&apos;t need to label each one.</p>
+        <FilePicker label="Add several files" multiple onPick={(f) => addFiles(f, [])} />
+        {unlinked.length > 0 && <p className="mt-2 text-sm text-ink-soft">{unlinked.length} file(s) added without a shot. That&apos;s fine.</p>}
+        {Object.entries(uploads)
+          .filter(([, u]) => u.requirementIds.length === 0)
+          .map(([id, u]) => (
+            <UploadRow key={id} id={id} u={u} onRetry={retry} />
+          ))}
+      </section>
+
+      <section className="mx-3 mt-6 rounded-lg border border-line bg-card p-4">
+        <h2 className="font-medium">Before you finish</h2>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-soft">
+          {p.safety.map((s) => (
+            <li key={s}>{s}</li>
+          ))}
+        </ul>
+        <label className="mt-4 flex items-start gap-3 text-sm">
+          <input type="checkbox" className="mt-1 size-5 accent-ink" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+          <span>Everyone filmed has agreed, and {p.associationName} may process this footage to make the story.</span>
+        </label>
+        {submit.state === "missing" && (
+          <div className="mt-3 rounded bg-alert-soft p-3 text-sm" role="alert">
+            <p className="font-medium">Something needs attention</p>
+            <p className="mt-1">Still needed: {submit.missing?.join("; ")}</p>
+          </div>
+        )}
+        {submit.state === "started" && <p className="mt-3 rounded bg-ok-soft p-3 text-sm">Thank you. The first cut is being made; the editorial team will be in touch. You can come back to add another take.</p>}
+        {submit.state === "already" && <p className="mt-3 rounded bg-ok-soft p-3 text-sm">This footage is already being made into a first cut. Add a new take first if you want to change something.</p>}
+      </section>
+
+      <div className="fixed inset-x-0 bottom-0 border-t border-line bg-paper/95 p-3 backdrop-blur">
+        <div className="mx-auto max-w-xl">
+          <button disabled={!consent || uploading || submit.state === "sending"} onClick={finish} className="w-full rounded-lg bg-ink py-3.5 text-base font-medium text-white disabled:opacity-40">
+            {uploading ? "Uploading… keep this page open" : submit.state === "sending" ? "Sending…" : "I've finished"}
+          </button>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function ShotCard(props: { card: ShotCardData; index: number; media: MediaRow[]; uploads: Array<[string, Progress]>; onAdd: (f: FileList) => void; onRetry: (id: string) => void; onRemove: (id: string) => void }) {
+  const c = props.card;
+  const done = c.waived || props.media.some((m) => m.status !== "unusable");
+  return (
+    <article className={`overflow-hidden rounded-lg border bg-card ${done ? "border-ok/40" : "border-line"}`} aria-labelledby={`shot-${c.id}`}>
+      <div className="grid grid-cols-[112px_1fr] gap-3 p-3">
+        <div className="shot-diagram rounded" dangerouslySetInnerHTML={{ __html: c.diagram }} />
+        <div>
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-ink-soft">{props.index}</span>
+            <span className={`rounded px-1.5 py-0.5 font-medium ${c.status === "essential" ? "bg-ink text-white" : "bg-line"}`}>{STATUS_LABEL[c.status]}</span>
+            {done && <span className="font-medium text-ok">✓ Added</span>}
+          </div>
+          <h3 id={`shot-${c.id}`} className="mt-1 font-medium leading-snug">
+            {c.title}
+          </h3>
+          <p className="mt-1 text-sm leading-snug">{c.whatToFilm}</p>
+          <p className="mt-1 text-xs text-ink-soft">
+            About {c.duration.ideal >= 60 ? `${Math.round(c.duration.ideal / 60)} min` : `${c.duration.ideal} s`}
+          </p>
+        </div>
+      </div>
+      <div className="space-y-2 px-3 pb-3 text-sm">
+        <p>
+          <span className="font-medium">Framing: </span>
+          {c.framing}
+        </p>
+        <p>
+          <span className="font-medium">Sound: </span>
+          {c.audio}
+        </p>
+        <ul className="list-disc pl-5 text-ink-soft">
+          {c.tips.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+        {c.questions.length > 0 && (
+          <details className="rounded bg-paper p-2" open>
+            <summary className="cursor-pointer font-medium">Questions to ask ({c.questions.length})</summary>
+            <ol className="mt-2 list-decimal space-y-1.5 pl-5">
+              {c.questions.map((q) => (
+                <li key={q.id}>
+                  {q.question}
+                  {q.followUps.length > 0 && <span className="block text-xs text-ink-soft">If useful: {q.followUps.join(" ")}</span>}
+                </li>
+              ))}
+            </ol>
+            <p className="mt-2 text-xs text-ink-soft">Let people answer in their own words, in full sentences. There are no right answers.</p>
+          </details>
+        )}
+        <details className="text-ink-soft">
+          <summary className="cursor-pointer">Why this shot, alternatives and technical tips</summary>
+          <p className="mt-1">{c.why}</p>
+          <p className="mt-1">If you can&apos;t film this: {c.alternatives.join("; ")}.</p>
+          <p className="mt-1">{c.technical}</p>
+        </details>
+      </div>
+      {props.media.length > 0 && (
+        <ul className="border-t border-line">
+          {props.media.map((m) => (
+            <MediaFeedback key={m.id} m={m} onRemove={() => props.onRemove(m.id)} />
+          ))}
+        </ul>
+      )}
+      {props.uploads.filter(([id]) => !props.media.some((m) => m.id === id && m.status !== "uploading")).map(([id, u]) => (
+        <UploadRow key={id} id={id} u={u} onRetry={props.onRetry} />
+      ))}
+      <div className="border-t border-line p-3">
+        <FilePicker label={props.media.length ? "Add another take" : "Add footage"} primary={!done} accept={c.shotType === "document-graphic" ? "image/*,application/pdf,video/*" : "video/*,image/*"} onPick={props.onAdd} />
+      </div>
+    </article>
+  );
+}
+
+function FilePicker(p: { label: string; onPick: (f: FileList) => void; multiple?: boolean; primary?: boolean; accept?: string }) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={ref}
+        type="file"
+        className="sr-only"
+        accept={p.accept ?? "video/*,image/*,audio/*,application/pdf"}
+        multiple={p.multiple}
+        onChange={(e) => {
+          if (e.target.files?.length) p.onPick(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <button type="button" onClick={() => ref.current?.click()} className={`mt-2 w-full rounded-lg py-3 font-medium ${p.primary ? "bg-ink text-white" : "border border-ink"}`}>
+        {p.label}
+      </button>
+    </>
+  );
+}
+
+function UploadRow({ id, u, onRetry }: { id: string; u: Progress; onRetry: (id: string) => void }) {
+  const pct = u.total ? Math.floor((u.sent / u.total) * 100) : 0;
+  return (
+    <div className="border-t border-line px-3 py-2 text-sm" aria-live="polite">
+      <div className="flex justify-between gap-2">
+        <span className="truncate">{u.name}</span>
+        <span className="shrink-0 text-ink-soft">{u.state === "done" ? "Uploaded" : u.state === "error" ? "Stopped" : `${pct}%`}</span>
+      </div>
+      {u.state !== "done" && (
+        <div className="mt-1 h-1.5 rounded-full bg-line">
+          <div className="h-1.5 rounded-full bg-ink" style={{ width: `${pct}%` }} />
+        </div>
+      )}
+      {u.state === "error" && (
+        <div className="mt-1 flex items-center justify-between gap-2 text-alert">
+          <span>{u.message}</span>
+          {!id.startsWith("err-") && (
+            <button className="shrink-0 rounded border border-alert px-2 py-1" onClick={() => onRetry(id)}>
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MediaFeedback({ m, onRemove }: { m: MediaRow; onRemove: () => void }) {
+  const findings = m.check_report?.findings ?? [];
+  const failure = findings.find((f) => f.severity === "failure");
+  return (
+    <li className="px-3 py-2 text-sm">
+      <div className="flex justify-between gap-2">
+        <span className="truncate">{m.original_name}</span>
+        <span className="shrink-0 text-ink-soft">{m.status === "checked" ? (findings.length ? "Checked" : "Looks good") : m.status === "unusable" ? "Can't be used" : m.status === "uploading" ? "Uploading" : "Checking…"}</span>
+      </div>
+      {failure && (
+        <p className="mt-1 rounded bg-alert-soft p-2">
+          {failure.message} {failure.advice}
+        </p>
+      )}
+      {findings
+        .filter((f) => f.severity === "warning")
+        .map((f) => (
+          <p key={f.code} className="mt-1 rounded bg-ochre-soft p-2">
+            {f.message} {f.advice}
+          </p>
+        ))}
+      <button className="mt-1 text-xs text-ink-soft underline" onClick={onRemove}>
+        Don&apos;t use this take
+      </button>
+    </li>
+  );
+}

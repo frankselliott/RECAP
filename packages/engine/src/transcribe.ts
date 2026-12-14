@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -84,6 +84,12 @@ export async function extractSpeechAudio(mediaPath: string, outDir = tmpdir()): 
 
 // ---------------------------------------------------------------- local whisper
 
+/** The repo-local virtualenv (see workers/asr) when present, else the system python. */
+function defaultWhisperPython(): string {
+  const venv = resolve(import.meta.dirname, "../../../.venv-asr/bin/python");
+  return existsSync(venv) ? venv : "python3";
+}
+
 export class LocalWhisperTranscriber implements Transcriber {
   readonly name = "local-whisper";
   constructor(
@@ -91,7 +97,7 @@ export class LocalWhisperTranscriber implements Transcriber {
   ) {}
 
   async transcribe(mediaPath: string, opts: TranscribeOptions = {}): Promise<Transcript> {
-    const python = this.cfg.python ?? process.env.WHISPER_PYTHON ?? "python3";
+    const python = this.cfg.python ?? process.env.WHISPER_PYTHON ?? defaultWhisperPython();
     const script = this.cfg.script ?? process.env.WHISPER_SCRIPT ?? resolve(import.meta.dirname, "../../../workers/asr/transcribe_local.py");
     const model = this.cfg.model ?? process.env.WHISPER_MODEL ?? "base";
     const args = [script, mediaPath, "--model", model];

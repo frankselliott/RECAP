@@ -1,0 +1,79 @@
+/**
+ * Media worker: a separate long-running process (containerised in production)
+ * that claims jobs from the database queue. Jobs survive browser sessions and
+ * web requests; failures are retried with backoff up to max_attempts, then
+ * recorded with a plain reason. A crashed worker's job is reclaimed after its
+ * lock expires.
+ */
+import { hostname } from "node:os";
+import { resolve } from "node:path";
+import { createClient } from "@supabase/supabase-js";
+import type { BrandProfile } from "@studio/engine";
+import { RetryLater, checkMediaJob, firstCutJob, type WorkerConfig } from "./jobs.js";
+
+const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
+const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+if (!key) throw new Error("SUPABASE_SERVICE_ROLE_KEY is required");
+const sb = createClient(url, key, { auth: { persistSession: false } });
+const workerId = `${hostname()}-${process.pid}`;
+
+const neutral: BrandProfile = {
+  id: "neutral",
+  version: 1,
+  associationId: "unset",
+  displayName: "Unbranded first cut",
+  colours: { primary: "#1F2A2E", accent: "#B8862B", text: "#FFFFFF", background: "#1F2A2E" },
+  typography: { headingFont: "Inter", bodyFont: "Inter", scriptFallbackFont: "Noto Sans Bengali" },
+  lowerThird: { style: "bar", position: "bottom-left" },
+  captions: { style: "boxed", maxCharsPerLine: 38, maxLines: 2 },
+  endCard: { durationSec: 3, showLogo: false },
+  approvedTerminology: {},
+};
+const cfg: WorkerConfig = { workDir: resolve(process.env.WORKER_DIR ?? ".worker"), fallbackBrand: neutral };
+
+type Job = { id: string; kind: string; story_id: string; payload: Record<string, unknown>; attempts: number; max_attempts: number };
+
+async function runOne(): Promise<boolean> {
+  const { data, error } = await sb.rpc("claim_job", { worker: workerId, lock_seconds: 1800 });
+  if (error) throw error;
+  const job = (data as Job[] | null)?.[0];
+  if (!job) return false;
+  const started = Date.now();
+  console.log(`[worker] ${job.kind} ${job.id} attempt ${job.attempts}`);
+  try {
+    const result =
+      job.kind === "check-media" ? await checkMediaJob(sb, cfg, job.payload as { mediaId: string }) : await firstCutJob(sb, cfg, job as unknown as Parameters<typeof firstCutJob>[2]);
+    await sb.from("jobs").update({ status: "done", result: { ...result, elapsedMs: Date.now() - started }, locked_at: null, updated_at: new Date().toISOString() }).eq("id", job.id);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (e instanceof RetryLater) {
+      // Waiting on other work is not a failed attempt.
+      await sb.from("jobs").update({ status: "queued", attempts: job.attempts - 1, run_after: new Date(Date.now() + e.delaySec * 1000).toISOString(), last_error: msg, locked_at: null }).eq("id", job.id);
+    } else if (job.attempts < job.max_attempts) {
+      await sb.from("jobs").update({ status: "queued", run_after: new Date(Date.now() + 30_000 * 2 ** job.attempts).toISOString(), last_error: msg, locked_at: null }).eq("id", job.id);
+    } else {
+      await sb.from("jobs").update({ status: "failed", last_error: msg, locked_at: null }).eq("id", job.id);
+      if (job.kind === "first-cut") await sb.from("stories").update({ status: "failed", next_action: `First cut failed: ${msg.slice(0, 200)}` }).eq("id", job.story_id);
+      if (job.kind === "check-media") await sb.from("media").update({ status: "unusable", check_report: { usable: false, findings: [{ code: "check-failed", severity: "failure", message: "This file could not be checked.", advice: "Try uploading it again, or export it as MP4." }] } }).eq("id", (job.payload as { mediaId: string }).mediaId);
+    }
+    console.error(`[worker] ${job.kind} ${job.id} failed: ${msg}`);
+  }
+  return true;
+}
+
+export async function drain(): Promise<number> {
+  let n = 0;
+  while (await runOne()) n++;
+  return n;
+}
+
+if (process.argv.includes("--once")) {
+  const n = await drain();
+  console.log(`[worker] processed ${n} job(s)`);
+} else {
+  console.log(`[worker] ${workerId} polling ${url}`);
+  for (;;) {
+    const did = await runOne().catch((e) => (console.error(e), false));
+    if (!did) await new Promise((r) => setTimeout(r, Number(process.env.WORKER_POLL_MS ?? 2000)));
+  }
+}
