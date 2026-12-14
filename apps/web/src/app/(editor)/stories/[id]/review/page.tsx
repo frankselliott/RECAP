@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { loadReviewState, recordDecision, resolveVerification, STAGES, type Stage } from "@studio/core";
+import { applyRevision, type EditorialPlan, type RevisionOp } from "@studio/engine";
 import { ReviewPlayer, SeekButton } from "@/components/review-player";
 import { env } from "@/lib/env";
 import { actorFor, fmtTime, parseTime, signed } from "@/lib/review";
@@ -107,6 +108,49 @@ async function saveImpact(form: FormData) {
   back(storyId);
 }
 
+async function loadPlan(path: string | undefined): Promise<EditorialPlan | null> {
+  if (!path) return null;
+  const { data } = await adminClient().storage.from("media").download(path);
+  return data ? (JSON.parse(await data.text()) as EditorialPlan) : null;
+}
+
+/** Turn the revision form into typed changes, check them, then queue the render. */
+async function reviseVersion(form: FormData) {
+  "use server";
+  const storyId = String(form.get("storyId"));
+  const { user, actor } = await guard(storyId);
+  if (!actor.recapEditor) back(storyId, "?error=" + encodeURIComponent("Only a RECAP editor can revise the film."));
+  const renderId = String(form.get("renderId"));
+  const { data: render } = await adminClient().from("renders").select("report").eq("id", renderId).eq("story_id", storyId).single();
+  const plan = await loadPlan((render?.report as { files?: Record<string, string> })?.files?.["editorial-plan.json"]);
+  if (!plan) back(storyId, "?error=" + encodeURIComponent("This version cannot be revised: it was made before revisions were supported."));
+  const ops: RevisionOp[] = [];
+  const opening = String(form.get("opening") ?? "");
+  for (const ex of plan!.excerpts) {
+    const action = String(form.get(`action-${ex.id}`) ?? "keep");
+    const text = String(form.get(`text-${ex.id}`) ?? "").replace(/\s+/g, " ").trim();
+    if (action === "remove") {
+      ops.push({ op: "remove-excerpt", excerptId: ex.id });
+      continue;
+    }
+    if (text && text !== ex.transcript.replace(/\s+/g, " ").trim()) ops.push({ op: "correct-caption", excerptId: ex.id, text });
+  }
+  if (opening && opening !== plan!.excerpts[0]!.id) ops.push({ op: "move-to-opening", excerptId: opening });
+  for (const sp of plan!.speakers ?? []) {
+    const name = String(form.get(`speaker-${sp.assetId}`) ?? "").trim();
+    const role = String(form.get(`role-${sp.assetId}`) ?? "").trim();
+    if (name && (name !== sp.name || role !== (sp.role ?? ""))) ops.push({ op: "rename-speaker", assetId: sp.assetId, name, ...(role ? { role } : {}) });
+  }
+  const cta = String(form.get("ctaTitle") ?? "").trim();
+  const ctaSub = String(form.get("ctaSubtitle") ?? "").trim();
+  if (cta && (cta !== plan!.endCard.title || ctaSub !== (plan!.endCard.subtitle ?? ""))) ops.push({ op: "set-end-card", title: cta, ...(ctaSub ? { subtitle: ctaSub } : {}) });
+  const check = applyRevision(plan!, ops);
+  if (!check.ok) back(storyId, "?error=" + encodeURIComponent(check.errors.join(" ")));
+  await adminClient().from("jobs").insert({ kind: "revise", story_id: storyId, dedupe_key: `revise:${renderId}:${Date.now()}`, payload: { renderId, ops, requestedBy: user.email ?? user.id } });
+  await adminClient().from("stories").update({ status: "first-cut-running", next_action: "Revised version being made" }).eq("id", storyId);
+  back(storyId, "?revising=1");
+}
+
 async function saveSpeaker(form: FormData) {
   "use server";
   const storyId = String(form.get("storyId"));
@@ -132,9 +176,9 @@ const CANVA_STATUS: Record<string, string> = {
 
 const box = "rounded-lg border border-line bg-card p-5";
 
-export default async function ReviewPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; reviewLink?: string }> }) {
+export default async function ReviewPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; reviewLink?: string; revising?: string }> }) {
   const { id } = await params;
-  const { error, reviewLink } = await searchParams;
+  const { error, reviewLink, revising } = await searchParams;
   const { sb, user } = await requireUser();
   const actor = await actorFor(user);
   const { data: story } = await sb.from("stories").select("id, title, status, illustrative, associations(name)").eq("id", id).maybeSingle();
@@ -153,6 +197,8 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
   const { data: pkg } = await sb.from("packages").select("storage_path, created_at").eq("render_id", render!.id).maybeSingle();
   const pkgUrl = pkg ? (await signed([pkg.storage_path], 600))[pkg.storage_path] : undefined;
   const { data: canva } = await sb.from("canva_outputs").select("*").eq("render_id", render!.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const plan = actor.recapEditor ? await loadPlan(files["editorial-plan.json"]) : null;
+  const { data: versions } = await sb.from("renders").select("id, version, created_at, report").eq("story_id", id).order("version", { ascending: false });
   const { data: speakers } = await sb.from("media").select("id, original_name, speaker_name, speaker_role").eq("story_id", id).eq("role", "interview").neq("status", "replaced");
   const canvaPreviews = canva ? await signed(Object.values(canva.previews as Record<string, string>)) : {};
   const nextStage = STAGES.find((s) => state.decisions[s] !== "approved");
@@ -167,6 +213,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
             {(story.associations as unknown as { name: string }).name} · made with {render!.method === "canva" ? "Canva" : "FFmpeg (not a Canva export)"} · selection {rep.planner?.planner === "rule-based" ? "made without AI" : `by ${rep.planner?.model ?? "AI"}`}
           </p>
           {story.illustrative && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs">Illustrative demonstration</p>}
+          {revising && <p role="status" className="mt-3 rounded bg-ok-soft p-3 text-sm">The revised version is being made from the existing footage and transcript. It will appear here when ready; approvals start again for the new version.</p>}
           {error && <p role="alert" data-testid="page-error" className="mt-3 rounded bg-alert-soft p-3 text-sm text-alert">{error}</p>}
         </div>
 
@@ -205,6 +252,41 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
             ))}
           </ul>
         </section>
+
+        {plan && (
+          <section className={box} aria-labelledby="revise" data-testid="revise-section">
+            <h2 id="revise" className="font-serif text-xl">Revise this version</h2>
+            <p className="mt-1 text-sm text-ink-soft">Correct a caption, name or call to action, change the opening quote, or remove an excerpt. The new version is made from the same footage and transcript; nothing is uploaded or transcribed again. Captions must match what is said.</p>
+            <form action={reviseVersion} className="mt-3 space-y-4 text-sm">
+              <input type="hidden" name="storyId" value={id} />
+              <input type="hidden" name="renderId" value={render!.id} />
+              <ol className="space-y-3">
+                {plan.excerpts.map((ex, i) => (
+                  <li key={ex.id} className="rounded border border-line p-3">
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-ink-soft">
+                      <span>Excerpt {i + 1} · {ex.purpose.replace("-", " ")} · {ex.sourceIn.toFixed(1)}–{ex.sourceOut.toFixed(1)} s in the recording</span>
+                      <label className="flex items-center gap-1"><input type="radio" name="opening" value={ex.id} defaultChecked={i === 0} /> Opening quote</label>
+                      <label className="flex items-center gap-1"><input type="checkbox" name={`action-${ex.id}`} value="remove" /> Remove</label>
+                    </div>
+                    <label className="sr-only" htmlFor={`text-${ex.id}`}>Caption text for excerpt {i + 1}</label>
+                    <textarea id={`text-${ex.id}`} name={`text-${ex.id}`} defaultValue={ex.transcript} rows={2} className="mt-2 w-full rounded border border-line px-2 py-1" />
+                  </li>
+                ))}
+              </ol>
+              {(plan.speakers ?? []).map((sp) => (
+                <div key={sp.assetId} className="grid gap-2 sm:grid-cols-2">
+                  <label>Speaker name on screen<input name={`speaker-${sp.assetId}`} defaultValue={sp.name} maxLength={60} className="mt-1 w-full rounded border border-line px-2 py-1" /></label>
+                  <label>Role<input name={`role-${sp.assetId}`} defaultValue={sp.role ?? ""} maxLength={80} className="mt-1 w-full rounded border border-line px-2 py-1" /></label>
+                </div>
+              ))}
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label>Call to action<input name="ctaTitle" defaultValue={plan.endCard.title} maxLength={80} className="mt-1 w-full rounded border border-line px-2 py-1" /></label>
+                <label>Second line<input name="ctaSubtitle" defaultValue={plan.endCard.subtitle ?? ""} maxLength={120} className="mt-1 w-full rounded border border-line px-2 py-1" /></label>
+              </div>
+              <button className="rounded bg-ink px-3 py-1.5 text-white">Make revised version</button>
+            </form>
+          </section>
+        )}
 
         <section className={box} aria-labelledby="canva" data-testid="canva-section">
           <h2 id="canva" className="font-serif text-xl">Social cards</h2>
@@ -343,6 +425,20 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
               <li key={i}>{new Date(d.created_at).toLocaleString("en-AU")}: {STAGE_LABEL[d.stage as Stage]} {d.decision === "approved" ? "approved" : "asked for changes"} ({d.decided_by_label}){d.note ? `: ${d.note}` : ""}</li>
             ))}
           </ul>
+        </section>
+        <section className={box} aria-labelledby="versions">
+          <h2 id="versions" className="font-medium">Versions</h2>
+          <ol className="mt-2 space-y-2 text-sm">
+            {(versions ?? []).map((v) => {
+              const rv = (v.report as { revision?: { fromVersion: number; changes: string[]; requestedBy: string } }).revision;
+              return (
+                <li key={v.id} className={v.id === render!.id ? "font-medium" : "text-ink-soft"}>
+                  Version {v.version} · {new Date(v.created_at).toLocaleString("en-AU")}
+                  {rv ? <ul className="ml-4 list-disc text-xs font-normal">{rv.changes.map((c) => <li key={c}>{c}</li>)}<li>from version {rv.fromVersion}, by {rv.requestedBy}</li></ul> : <span className="text-xs font-normal"> · first cut</span>}
+                </li>
+              );
+            })}
+          </ol>
         </section>
         <section className={box}>
           <h2 className="font-medium">Publication package</h2>

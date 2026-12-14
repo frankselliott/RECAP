@@ -26,6 +26,8 @@ export interface StoryContext {
   desiredOutcome: string;
   knownFacts?: string;
   sensitivities?: string;
+  /** The association's own confirmed call to action, used verbatim for the end card when given. */
+  callToAction?: { title: string; subtitle?: string };
   language?: string;
 }
 
@@ -212,7 +214,11 @@ export function planFromSelection(input: PlanningInput, sel: Selection, planner:
     ...(coldOpen ? { coldOpen } : {}),
     excerpts,
     broll,
-    endCard: { title: clip(sel.endCard.title, 80), ...(sel.endCard.subtitle ? { subtitle: clip(sel.endCard.subtitle, 120) } : {}) },
+    // A confirmed association call to action always wins over the planner's suggestion.
+    endCard: (() => {
+      const e = input.story.callToAction ?? { title: sel.endCard.title, subtitle: sel.endCard.subtitle ?? undefined };
+      return { title: clip(e.title, 80), ...(e.subtitle ? { subtitle: clip(e.subtitle, 120) } : {}) };
+    })(),
     ...(input.disclosure ? { disclosure: input.disclosure } : {}),
   };
   return { plan, selection: sel, issues, provenance: planner };
@@ -253,6 +259,7 @@ export function plannerBriefing(input: PlanningInput): string {
   lines.push(`WHAT SHOULD HAPPEN AS A RESULT: ${input.story.desiredOutcome}`);
   if (input.story.knownFacts) lines.push(`KNOWN FACTS (supplied by the association, not yet verified by RECAP): ${input.story.knownFacts}`);
   if (input.story.sensitivities) lines.push(`SENSITIVITIES: ${input.story.sensitivities}`);
+  if (input.story.callToAction) lines.push(`END CARD (the association's confirmed call to action; use it exactly): ${input.story.callToAction.title}${input.story.callToAction.subtitle ? ` / ${input.story.callToAction.subtitle}` : ""}`);
   lines.push("");
   for (const iv of input.interviews) {
     lines.push(`INTERVIEW ${iv.asset.id}: ${iv.speaker.name}${iv.speaker.role ? `, ${iv.speaker.role}` : ""} (language ${iv.transcript.language})`);
@@ -310,7 +317,7 @@ export class RuleBasedPlanner implements Planner {
         .slice(0, Math.max(0, picks.length - 1))
         .map((s, k) => ({ assetId: s.asset.id, excerptIndex: Math.min(k + 1, picks.length - 1), startSec: 0, purpose: s.description })),
       coldOpenAssetId: null,
-      endCard: { title: clip(input.story.title, 80), subtitle: null },
+      endCard: input.story.callToAction ? { title: clip(input.story.callToAction.title, 80), subtitle: input.story.callToAction.subtitle ? clip(input.story.callToAction.subtitle, 120) : null } : { title: clip(input.story.title, 80), subtitle: null },
       editorNotes: ["Rule-based selection made without AI: it does not judge relevance or accuracy. Review every excerpt."],
     };
     return planFromSelection(input, sel, { planner: this.name, editorNotes: sel.editorNotes });

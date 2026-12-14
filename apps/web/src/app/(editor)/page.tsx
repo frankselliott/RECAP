@@ -11,6 +11,10 @@ const STATUS_LABEL: Record<string, string> = {
   "in-review": "In review",
   approved: "Approved",
   failed: "Something needs attention",
+  "changes-requested": "Changes requested",
+  "awaiting-association": "Waiting for the association",
+  "awaiting-featured-org": "Waiting for the featured organisation",
+  packaged: "Package ready",
 };
 
 export default async function Stories() {
@@ -23,9 +27,17 @@ export default async function Stories() {
     <main>
       <div className="flex items-end justify-between">
         <h1 className="font-serif text-3xl">Stories</h1>
-        <Link href="/stories/new" className="rounded bg-ink px-4 py-2 text-sm font-medium text-white">
-          New story
-        </Link>
+        <div className="flex items-center gap-4 text-sm">
+          <a href="/api/export/stories" className="underline">Download CSV</a>
+          <form action="/api/export/monthly" method="get" className="flex items-center gap-2">
+            <label htmlFor="month" className="text-ink-soft">Monthly report</label>
+            <input id="month" type="month" name="month" defaultValue={new Date().toISOString().slice(0, 7)} className="rounded border border-line px-2 py-1" />
+            <button className="underline">Download</button>
+          </form>
+          <Link href="/stories/new" className="rounded bg-ink px-4 py-2 font-medium text-white">
+            New story
+          </Link>
+        </div>
       </div>
       <div className="mt-6 overflow-x-auto">
         <table className="w-full border-collapse text-sm">

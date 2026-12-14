@@ -17,3 +17,4 @@ export * from "./branded.js";
 export * from "./consistency.js";
 export * from "./canva-registry.js";
 export * from "./canva-content.js";
+export * from "./revise.js";

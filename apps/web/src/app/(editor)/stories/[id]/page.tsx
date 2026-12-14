@@ -62,6 +62,33 @@ async function startFirstCut(form: FormData) {
   redirect(`/stories/${storyId}`);
 }
 
+async function saveTracking(form: FormData) {
+  "use server";
+  const { sb } = await requireUser();
+  const storyId = String(form.get("storyId"));
+  const num = (k: string) => {
+    const v = String(form.get(k) ?? "").trim();
+    return v === "" ? null : Math.max(0, Number(v));
+  };
+  const currency = String(form.get("currency") ?? "USD").trim().toUpperCase();
+  const { error } = await sb
+    .from("stories")
+    .update({ currency: /^[A-Z]{3}$/.test(currency) ? currency : "USD", budget_agreed: num("budget_agreed"), contractor_committed: num("contractor_committed"), spend_actual: num("spend_actual"), processing_spend: num("processing_spend"), contributor_hours: num("contributor_hours"), editorial_hours: num("editorial_hours"), published_on: String(form.get("published_on") || "") || null })
+    .eq("id", storyId);
+  redirect(`/stories/${storyId}${error ? "?error=tracking" : ""}`);
+}
+
+async function addOutcome(form: FormData) {
+  "use server";
+  const { sb, user } = await requireUser();
+  const storyId = String(form.get("storyId"));
+  const note = String(form.get("note") ?? "").trim().slice(0, 1000);
+  const { error } = await sb.from("story_outcomes").insert({ story_id: storyId, kind: String(form.get("kind")), count: Math.max(1, Number(form.get("count") || 1)), note, reported_by: String(form.get("reported_by") ?? "").trim() || user.email || "Unknown", created_by: user.id });
+  redirect(`/stories/${storyId}${error ? "?error=outcome" : ""}`);
+}
+
+const OUTCOME_LABEL: Record<string, string> = { "membership-enquiry": "Membership enquiry", "policy-engagement": "Policy engagement", "business-conversation": "Business conversation", "media-pickup": "Media pick-up", other: "Other" };
+
 const box = "rounded-lg border border-line bg-card p-5";
 
 export default async function StoryPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ newLink?: string; error?: string }> }) {
@@ -77,6 +104,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
   const { data: media } = await sb.from("media").select("id, original_name, role, status, check_report, classification, size_bytes").eq("story_id", id).neq("status", "replaced").order("created_at");
   const { data: jobs } = await sb.from("renders").select("id, version, method, report, created_at").eq("story_id", id).order("version", { ascending: false });
   const readiness = approved ? await assessReadiness(sb, id) : null;
+  const { data: outcomes } = await sb.from("story_outcomes").select("id, kind, count, note, reported_by, reported_on").eq("story_id", id).order("reported_on", { ascending: false });
 
   return (
     <main className="grid gap-6 lg:grid-cols-[1fr_340px]">
@@ -222,6 +250,31 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
             </ul>
           </section>
         )}
+        <section className={box} aria-labelledby="tracking">
+          <h2 id="tracking" className="font-medium">Budget, time and outcomes</h2>
+          <form action={saveTracking} className="mt-2 grid grid-cols-2 gap-2 text-sm">
+            <input type="hidden" name="storyId" value={id} />
+            {([["currency", "Currency", "text"], ["budget_agreed", "Agreed budget", "number"], ["contractor_committed", "Contractor commitments", "number"], ["spend_actual", "Actual spend", "number"], ["processing_spend", "Processing spend", "number"], ["contributor_hours", "Local contributor hours", "number"], ["editorial_hours", "Central editorial hours", "number"], ["published_on", "Published on", "date"]] as const).map(([k, label, type]) => (
+              <label key={k} className="text-xs text-ink-soft">{label}
+                <input name={k} type={type} step="any" min={type === "number" ? 0 : undefined} defaultValue={(story as Record<string, unknown>)[k] as string ?? ""} className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" />
+              </label>
+            ))}
+            <button className="col-span-2 rounded border border-ink px-3 py-1.5">Save</button>
+          </form>
+          <h3 className="mt-4 text-sm font-medium">Reported outcomes</h3>
+          <p className="text-xs text-ink-soft">Record what people reported after publication. This does not claim the story caused it.</p>
+          <ul className="mt-2 space-y-1 text-sm">{(outcomes ?? []).map((o) => <li key={o.id}>{o.reported_on}: {OUTCOME_LABEL[o.kind]} ×{o.count}. {o.note} <span className="text-ink-soft">({o.reported_by})</span></li>)}</ul>
+          <form action={addOutcome} className="mt-2 grid gap-2 text-sm">
+            <input type="hidden" name="storyId" value={id} />
+            <div className="flex gap-2">
+              <select name="kind" aria-label="Outcome type" className="flex-1 rounded border border-line px-2 py-1">{Object.entries(OUTCOME_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+              <input name="count" type="number" min={1} defaultValue={1} aria-label="How many" className="w-16 rounded border border-line px-2 py-1" />
+            </div>
+            <input name="note" required minLength={3} placeholder="What was reported" className="rounded border border-line px-2 py-1" />
+            <input name="reported_by" placeholder="Reported by (person or organisation)" className="rounded border border-line px-2 py-1" />
+            <button className="rounded border border-ink px-3 py-1.5">Add outcome</button>
+          </form>
+        </section>
         <section className={box}>
           <h2 className="font-medium">Safety and permissions</h2>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-soft">{brief.safetyAndPermissions.map((s) => <li key={s}>{s}</li>)}</ul>

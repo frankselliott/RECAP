@@ -236,7 +236,7 @@ await check("publication package is built with films, subtitles, story sheet and
   await writeFile(zip, await stored(sb, pkg.storage_path));
   execFileSync("unzip", ["-q", "-o", zip, "-d", `${OUT}/package-A`]);
   const list = execFileSync("unzip", ["-Z1", zip], { encoding: "utf8" }).trim().split("\n");
-  for (const f of ["story-package/landscape-16x9.mp4", "story-package/vertical-9x16.srt", "story-package/thumbnail.png", "story-package/story.md", "story-package/approval-record.json"]) assert.ok(list.includes(f), `${f} missing from ${list.join(",")}`);
+  for (const f of ["story-package/landscape-16x9.mp4", "story-package/vertical-9x16.srt", "story-package/thumbnail.png", "story-package/story.md", "story-package/written-story.md", "story-package/social-copy.md", "story-package/approval-record.json"]) assert.ok(list.includes(f), `${f} missing from ${list.join(",")}`);
   const md = await readFile(`${OUT}/package-A/story-package/story.md`, "utf8");
   assert.match(md, /Illustrative demonstration/);
   assert.match(md, /never published automatically/);

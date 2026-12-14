@@ -11,6 +11,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { BrandProfile } from "@studio/engine";
 import { RetryLater, checkMediaJob, firstCutJob, packageJob, type WorkerConfig } from "./jobs.js";
 import { canvaJob } from "./canva-job.js";
+import { reviseJob } from "./revise-job.js";
 
 const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -45,7 +46,9 @@ async function runOne(): Promise<boolean> {
     const result =
       job.kind === "check-media"
         ? await checkMediaJob(sb, cfg, job.payload as { mediaId: string })
-        : job.kind === "canva"
+        : job.kind === "revise"
+          ? await reviseJob(sb, cfg, job as unknown as Parameters<typeof reviseJob>[2])
+          : job.kind === "canva"
           ? await canvaJob(sb, cfg, job as unknown as Parameters<typeof canvaJob>[2])
           : job.kind === "package"
           ? await packageJob(sb, cfg, job as unknown as Parameters<typeof packageJob>[2])

@@ -66,6 +66,8 @@ export function ContributorAssignment(p: {
   initialLinks: LinkRow[];
   submittedAt: string | null;
   lastJobStatus: string | null;
+  /** Leadership demo: everything stays in this browser. Nothing is uploaded, stored or processed. */
+  simulate?: boolean;
 }) {
   const [media, setMedia] = useState(p.initialMedia);
   const [links, setLinks] = useState(p.initialLinks);
@@ -77,12 +79,13 @@ export function ContributorAssignment(p: {
   const active = useRef<Record<string, tus.Upload>>({});
 
   const refresh = useCallback(async () => {
+    if (p.simulate) return;
     const r = await fetch(`${api}/status`, { cache: "no-store" });
     if (!r.ok) return;
     const s = await r.json();
     setMedia(s.media);
     setLinks(s.links);
-  }, [api]);
+  }, [api, p.simulate]);
 
   useEffect(() => {
     const t = setInterval(refresh, 5000);
@@ -144,8 +147,27 @@ export function ContributorAssignment(p: {
     [api, refresh],
   );
 
+  const simulateAdd = useCallback((files: FileList | File[], requirementIds: string[]) => {
+    for (const file of Array.from(files)) {
+      const id = `sim-${Math.random().toString(36).slice(2, 10)}`;
+      const total = Math.max(file.size, 1);
+      setUploads((u) => ({ ...u, [id]: { name: file.name, sent: 0, total, state: "uploading", requirementIds } }));
+      let k = 0;
+      const t = setInterval(() => {
+        k += 1;
+        setUploads((u) => ({ ...u, [id]: { ...u[id]!, sent: Math.min(total, Math.round((total * k) / 8)), state: k >= 8 ? "done" : "uploading" } }));
+        if (k < 8) return;
+        clearInterval(t);
+        setMedia((m) => [...m, { id, original_name: file.name, size_bytes: file.size, role: "supporting", status: "checking", check_report: null, comment: null }]);
+        setLinks((l) => [...l, ...requirementIds.map((r) => ({ media_id: id, requirement_id: r }))]);
+        setTimeout(() => setMedia((m) => m.map((x) => (x.id === id ? { ...x, status: "checked", check_report: { findings: [] } } : x))), 1200);
+      }, 250);
+    }
+  }, []);
+
   const addFiles = useCallback(
     async (files: FileList | File[], requirementIds: string[]) => {
+      if (p.simulate) return simulateAdd(files, requirementIds);
       for (const file of Array.from(files)) {
         const r = await fetch(`${api}/uploads`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: file.name, size: file.size, mime: file.type, requirementIds }) });
         const j = await r.json();
@@ -157,18 +179,28 @@ export function ContributorAssignment(p: {
       }
       refresh();
     },
-    [api, refresh, startTus],
+    [api, refresh, startTus, p.simulate, simulateAdd],
   );
 
   const retry = (id: string) => active.current[id]?.start();
 
   const removeTake = async (id: string) => {
+    if (p.simulate) {
+      setMedia((m) => m.filter((x) => x.id !== id));
+      setLinks((l) => l.filter((x) => x.media_id !== id));
+      return;
+    }
     await fetch(`${api}/uploads/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ remove: true }) });
     refresh();
   };
 
   const finish = async () => {
     setSubmit({ state: "sending" });
+    if (p.simulate) {
+      const missing = p.cards.filter((c) => c.status === "essential" && !c.waived && !mediaFor(c.id).some((m) => m.status !== "unusable")).map((c) => c.whatToFilm);
+      setSubmit(missing.length ? { state: "missing", missing } : { state: "started" });
+      return;
+    }
     const r = await fetch(`${api}/submit`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ consent: true }) });
     const j = await r.json();
     if (j.started) setSubmit({ state: "started" });
@@ -188,6 +220,7 @@ export function ContributorAssignment(p: {
         <p className="text-sm font-medium text-ink-soft">{p.associationName}</p>
         <h1 className="mt-1 font-serif text-[1.7rem] leading-tight">{p.title}</h1>
         {p.illustrative && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs font-medium">Illustrative demonstration assignment</p>}
+        {p.simulate && <p className="mt-2 rounded border border-ochre bg-ochre-soft p-2 text-xs">Simulated demo: pick any video or photo to see what a contributor sees. Nothing is uploaded, stored or processed; files stay on this device.</p>}
         <p className="mt-3 text-[15px] leading-relaxed text-ink-soft">{p.summary}</p>
         <div className="mt-4" aria-live="polite">
           <div className="flex justify-between text-sm">
@@ -240,7 +273,7 @@ export function ContributorAssignment(p: {
             <p className="mt-1">Still needed: {submit.missing?.join("; ")}</p>
           </div>
         )}
-        {submit.state === "started" && <p className="mt-3 rounded bg-ok-soft p-3 text-sm">Thank you. The first cut is being made; the editorial team will be in touch. You can come back to add another take.</p>}
+        {submit.state === "started" && <p className="mt-3 rounded bg-ok-soft p-3 text-sm">{p.simulate ? "In the real app the first cut would start now and the editorial team would be told. This demo uploaded and processed nothing: your files never left this device." : "Thank you. The first cut is being made; the editorial team will be in touch. You can come back to add another take."}</p>}
         {submit.state === "already" && <p className="mt-3 rounded bg-ok-soft p-3 text-sm">This footage is already being made into a first cut. Add a new take first if you want to change something.</p>}
       </section>
 
