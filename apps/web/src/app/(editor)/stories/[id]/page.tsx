@@ -6,8 +6,13 @@ import { assessReadiness, enqueueFirstCut } from "@studio/core";
 import { adminClient } from "@/lib/supabase/admin";
 import { requireUser } from "@/lib/supabase/server";
 import { newLinkToken } from "@/lib/tokens";
-import { StageHeader, nextStep } from "@/components/story-stage";
+import QRCode from "qrcode";
+import { BriefSchema, StoryRequestSchema } from "@studio/core";
+import { BriefEditor } from "@/components/brief-editor";
+import { SendPanel } from "@/components/send-panel";
+import { StageHeader, nextStep, stageIndex } from "@/components/story-stage";
 import { SubmitButton } from "@/components/submit-button";
+import { briefGenerator } from "@/lib/briefgen";
 
 async function approveBrief(form: FormData) {
   "use server";
@@ -25,6 +30,50 @@ async function approveBrief(form: FormData) {
 }
 
 /** After a failure (e.g. a transcription provider outage), run the same first cut again. No new uploads. */
+/** Saves the editor's changes as a new, unapproved version. */
+async function saveBrief(form: FormData) {
+  "use server";
+  const { sb } = await requireUser();
+  const storyId = String(form.get("storyId"));
+  const { data: cur } = await sb.from("briefs").select("version, content, approved_at, generator, model").eq("story_id", storyId).order("version", { ascending: false }).limit(1).single();
+  if (!cur || cur.approved_at) redirect(`/stories/${storyId}`);
+  let parsed;
+  try {
+    parsed = BriefSchema.safeParse({ ...(cur.content as Brief), ...JSON.parse(String(form.get("content"))) });
+  } catch {
+    redirect(`/stories/${storyId}?error=brief`);
+  }
+  if (!parsed?.success) redirect(`/stories/${storyId}?error=brief`);
+  const content = parsed.data;
+  content.interviewQuestions = content.interviewQuestions.filter((q) => q.question.trim());
+  content.shots = content.shots.filter((s) => s.whatToFilm.trim());
+  const ids = new Set(content.interviewQuestions.map((q) => q.id));
+  for (const s of content.shots) s.supportsQuestionIds = s.supportsQuestionIds.filter((q) => ids.has(q));
+  if (!content.shots.some((s) => s.shotType === "medium-interview" && s.status === "essential")) redirect(`/stories/${storyId}?error=interview`);
+  await sb.from("briefs").insert({ story_id: storyId, version: cur.version + 1, content, generator: "edited", model: cur.model });
+  redirect(`/stories/${storyId}?saved=brief`);
+}
+
+/** Asks the brief generator for a new draft, optionally with the editor's note. */
+async function redraftBrief(form: FormData) {
+  "use server";
+  const { sb } = await requireUser();
+  const storyId = String(form.get("storyId"));
+  const { data: story } = await sb.from("stories").select("request").eq("id", storyId).single();
+  const { data: cur } = await sb.from("briefs").select("version, approved_at").eq("story_id", storyId).order("version", { ascending: false }).limit(1).single();
+  if (!story || !cur || cur.approved_at) redirect(`/stories/${storyId}`);
+  const note = String(form.get("note") ?? "").trim().slice(0, 1000);
+  const req = StoryRequestSchema.safeParse({ ...(story.request as object), ...(note ? { redraftNote: note } : {}) });
+  if (!req.success) redirect(`/stories/${storyId}?error=redraft`);
+  try {
+    const { brief, generator, model } = await briefGenerator().generate(req.data);
+    await sb.from("briefs").insert({ story_id: storyId, version: cur.version + 1, content: brief, generator, model });
+  } catch {
+    redirect(`/stories/${storyId}?error=redraft`);
+  }
+  redirect(`/stories/${storyId}?saved=redraft`);
+}
+
 async function retryFirstCut(form: FormData) {
   "use server";
   const { sb } = await requireUser();
@@ -50,7 +99,7 @@ async function createLink(form: FormData) {
   if (error) redirect(`/stories/${storyId}?error=link`);
   await sb.from("stories").update({ status: "capturing", next_action: "Waiting for footage", updated_at: new Date().toISOString() }).eq("id", storyId);
   // The secret is shown once on the next page and never stored (only its hash is).
-  redirect(`/stories/${storyId}?newLink=${token}`);
+  redirect(`/stories/${storyId}?newLink=${token}&label=${encodeURIComponent(String(form.get("label") || "").slice(0, 60))}`);
 }
 
 async function revokeLink(form: FormData) {
@@ -105,23 +154,39 @@ async function addOutcome(form: FormData) {
   redirect(`/stories/${storyId}${error ? "?error=outcome" : ""}`);
 }
 
-const TRACKING_FIELDS = [
-  ["budget_agreed", "Agreed budget", "money", "What the association agreed to spend on this story.", "number"],
+const OUTCOME_LABEL: Record<string, string> = { "membership-enquiry": "Membership enquiry", "policy-engagement": "Policy engagement", "business-conversation": "Business conversation", "media-pickup": "Media pick-up", other: "Other" };
+
+
+
+const RESULT_FIELDS = [
+  ["budget_agreed", "Budget", "money", "What the association agreed to spend on this story.", "number"],
+  ["spend_actual", "Actual spend", "money", "Money actually paid out, including any film crew.", "number"],
+  ["published_on", "Published on", "", "The date the story first went out.", "date"],
+] as const;
+const MORE_FIELDS = [
   ["contractor_committed", "Contractor commitments", "money", "Fees promised to a film crew or freelancer, paid or not.", "number"],
-  ["spend_actual", "Actual spend", "money", "Money actually paid out so far.", "number"],
   ["processing_spend", "Processing spend", "money", "Transcription, AI and hosting costs for this story.", "number"],
   ["contributor_hours", "Local contributor hours", "hours", "Time the association's people spent filming and reviewing.", "number"],
   ["editorial_hours", "Central editorial hours", "hours", "Time RECAP editors spent on the brief, review and package.", "number"],
-  ["published_on", "Published on", "", "The date the story first went out.", "date"],
 ] as const;
 
-const OUTCOME_LABEL: Record<string, string> = { "membership-enquiry": "Membership enquiry", "policy-engagement": "Policy engagement", "business-conversation": "Business conversation", "media-pickup": "Media pick-up", other: "Other" };
+const MESSAGES: Record<string, string> = {
+  brief: "Those changes couldn't be saved. Check that no field is empty and try again.",
+  interview: "The interview must stay as an essential shot.",
+  redraft: "A new draft couldn't be made just now. Edit this one, or try again later.",
+  link: "The link couldn't be created. Try again.",
+  missing: "Essential shots are still missing.",
+  tracking: "Those results couldn't be saved.",
+  outcome: "That outcome couldn't be saved.",
+  retry: "There was nothing to retry.",
+};
 
 const box = "rounded-lg border border-line bg-card p-5";
+const fold = "rounded-lg border border-line bg-card";
 
-export default async function StoryPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ newLink?: string; error?: string }> }) {
+export default async function StoryPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ newLink?: string; label?: string; error?: string; saved?: string }> }) {
   const { id } = await params;
-  const { newLink, error } = await searchParams;
+  const { newLink, label, error, saved } = await searchParams;
   const { sb } = await requireUser();
   const { data: story } = await sb.from("stories").select("*, associations(name)").eq("id", id).maybeSingle();
   if (!story) notFound();
@@ -130,234 +195,301 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
   const approved = !!briefRow!.approved_at;
   const { data: links } = await sb.from("contributor_links").select("id, label, expires_at, revoked_at, submitted_at").eq("story_id", id).order("created_at");
   const { data: media } = await sb.from("media").select("id, original_name, role, status, check_report, classification, size_bytes").eq("story_id", id).neq("status", "replaced").order("created_at");
-  const { data: jobs } = await sb.from("renders").select("id, version, method, report, created_at").eq("story_id", id).order("version", { ascending: false });
+  const { data: renders } = await sb.from("renders").select("id, version, method, report, created_at").eq("story_id", id).order("version", { ascending: false });
   const readiness = approved ? await assessReadiness(sb, id) : null;
-  const latestRendered = (jobs ?? []).some((r) => (r.report as { status?: string }).status === "rendered");
+  const latestRendered = (renders ?? []).some((r) => (r.report as { status?: string }).status === "rendered");
   const { data: outcomes } = await sb.from("story_outcomes").select("id, kind, count, note, reported_by, reported_on").eq("story_id", id).order("reported_on", { ascending: false });
+  const assocName = (story.associations as { name: string }).name;
+  const stage = stageIndex(story.status);
+  const shotTitle = (t: string) => SHOT_LIBRARY[t as ShotTypeId]?.title ?? t;
+  const missing = readiness?.missingEssential.map((r) => shotTitle(r.shotType)) ?? [];
+  const step = nextStep({ id, status: story.status, nextAction: story.next_action, hasCut: latestRendered, missing });
+  const editorDraft = !approved;
 
-  return (
-    <main className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-      <div className="space-y-6">
-        <div>
-          <p className="text-sm text-ink-soft">{(story.associations as { name: string }).name}</p>
-          <h1 className="font-serif text-3xl">{story.title}</h1>
-          {story.illustrative && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs">Illustrative demonstration</p>}
-        </div>
+  // The send step: only right after a link is made, because the link itself is never stored.
+  let send: { url: string; message: string; qrSvg: string; printHref: string } | null = null;
+  if (newLink && /^[A-Za-z0-9_-]{20,}$/.test(newLink)) {
+    const url = `${env.appUrl}/c/${newLink}`;
+    const essentials = brief.shots.filter((s) => s.status === "essential").length;
+    const message = [
+      `Hi${label ? ` ${label}` : ""}, thanks for helping ${assocName} tell this story.`,
+      `Open this link on your phone. It shows exactly what to film (${essentials} essential shot${essentials === 1 ? "" : "s"}, about ${Math.max(10, essentials * 5 + 5)} minutes) and you upload straight from there. No app or account needed.`,
+      url,
+    ].join("\n\n");
+    send = { url, message, qrSvg: await QRCode.toString(url, { type: "svg", margin: 1, errorCorrectionLevel: "M" }), printHref: `/stories/${id}/print?link=${encodeURIComponent(newLink)}` };
+  }
 
-        <StageHeader status={story.status} />
-        {(() => {
-          const step = nextStep({ id, status: story.status, nextAction: story.next_action, hasCut: latestRendered, missing: readiness?.missingEssential.map((r) => SHOT_LIBRARY[r.shotType as ShotTypeId].title) ?? [] });
+  const briefReadOnly = (
+    <>
+      <p>{brief.summary}</p>
+      <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+        <div><dt className="text-ink-soft">Central question</dt><dd>{brief.centralQuestion}</dd></div>
+        <div><dt className="text-ink-soft">Why the audience cares</dt><dd>{brief.whyAudienceCares}</dd></div>
+        <div className="sm:col-span-2"><dt className="text-ink-soft">Angle</dt><dd>{brief.angle}</dd></div>
+      </dl>
+      <h3 className="mt-5 font-medium">Interview questions</h3>
+      <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">{brief.interviewQuestions.map((q) => <li key={q.id}>{q.question}</li>)}</ol>
+      <h3 className="mt-5 font-medium">What to film</h3>
+      <ul className="mt-2 grid gap-3 sm:grid-cols-2">
+        {brief.shots.map((s) => (
+          <li key={s.id} className="grid grid-cols-[72px_1fr] gap-3 text-sm">
+            <div className="shot-diagram" dangerouslySetInnerHTML={{ __html: SHOT_LIBRARY[s.shotType as ShotTypeId].diagram }} />
+            <div>
+              <p className="font-medium">{shotTitle(s.shotType)} <span className="font-normal text-ink-soft">· {s.status}</span></p>
+              <p>{s.whatToFilm}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+
+  const briefChecks = (
+    <div className="mt-5 grid gap-4 text-sm sm:grid-cols-2">
+      <div><h3 className="font-medium">Facts to check</h3><ul className="mt-1 list-disc pl-5 text-ink-soft">{brief.evidenceRequirements.map((x) => <li key={x}>{x}</li>)}</ul></div>
+      <div><h3 className="font-medium">Still unknown</h3><ul className="mt-1 list-disc pl-5 text-ink-soft">{brief.uncertainties.map((x) => <li key={x}>{x}</li>)}</ul></div>
+      <div className="sm:col-span-2"><h3 className="font-medium">Safety and permissions</h3><ul className="mt-1 list-disc pl-5 text-ink-soft">{brief.safetyAndPermissions.map((x) => <li key={x}>{x}</li>)}</ul></div>
+    </div>
+  );
+
+  const material = readiness && (
+    <>
+      <ul className="mt-3 divide-y divide-line text-sm">
+        {readiness.requirements.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-center gap-2 py-2">
+            <span className={r.satisfied ? "text-ok" : r.status === "essential" ? "text-alert" : "text-ink-soft"}>{r.satisfied ? "✓" : "○"}</span>
+            <span className="font-medium">{shotTitle(r.shotType)}</span>
+            <span className="text-ink-soft">{r.status}{r.waived ? " · waived" : r.mediaIds.length ? ` · ${r.mediaIds.length} clip${r.mediaIds.length === 1 ? "" : "s"}` : " · not yet filmed"}</span>
+            {!r.satisfied && r.status === "essential" && (
+              <form action={waiveShot} className="flex w-full flex-wrap items-end gap-2 sm:ml-auto sm:w-auto">
+                <input type="hidden" name="requirementId" value={r.id} />
+                <label className="text-xs text-ink-soft">Reason to waive or substitute
+                  <input name="reason" required className="mt-0.5 block w-56 max-w-full rounded border border-line px-2 py-1 text-sm text-ink" />
+                </label>
+                <button className="rounded border border-ink px-2 py-1">Waive</button>
+              </form>
+            )}
+          </li>
+        ))}
+      </ul>
+      <h3 className="mt-4 font-medium">Files received</h3>
+      <ul className="mt-2 space-y-1 text-sm">
+        {(media ?? []).map((m) => {
+          const findings = (m.check_report as { findings?: Array<{ severity: string; message: string }> } | null)?.findings ?? [];
+          const state = m.status === "uploaded" || m.status === "checking" ? "being checked" : m.status === "ready" ? (findings.length ? "" : "looks good") : m.status === "rejected" ? "can't be used" : m.status === "uploading" ? "still uploading" : "";
           return (
-            <section className="flex flex-wrap items-center gap-3 rounded-lg border border-ink bg-card p-4" aria-label="Next action" data-testid="next-action">
-              <div className="min-w-0 flex-1">
-                <p className="text-xs uppercase tracking-wide text-ink-soft">Next action</p>
-                <p className="font-medium">{step.label}</p>
-                {step.detail && <p className="text-sm text-ink-soft">{step.detail}</p>}
-              </div>
-              {/* In-page anchors are plain links: a client-side hash change stops the next server action redirect from refreshing the page. */}
-              {step.href?.startsWith("#") && <a href={step.href} className="rounded bg-ink px-4 py-2 text-sm font-medium text-white">{step.button}</a>}
-              {step.href && !step.href.startsWith("#") && <Link href={step.href} className="rounded bg-ink px-4 py-2 text-sm font-medium text-white">{step.button}</Link>}
-            </section>
+            <li key={m.id}>
+              <span className="font-medium">{m.original_name}</span>{state && <span className="text-ink-soft"> · {state}</span>}
+              {findings.map((f, i) => <span key={i} className={`ml-2 ${f.severity === "failure" ? "text-alert" : "text-ochre-ink"}`}>{f.message}</span>)}
+            </li>
           );
-        })()}
+        })}
+        {!media?.length && <li className="text-ink-soft">Nothing received yet.</li>}
+      </ul>
+      {stage <= 1 && (
+        <form action={startFirstCut} className="mt-4">
+          <input type="hidden" name="storyId" value={id} />
+          <SubmitButton pending="Starting…" disabled={!readiness.technicallyComplete} aria-describedby="first-cut-why" className="rounded border border-ink px-3 py-1.5 text-sm disabled:opacity-40">Make first cut now</SubmitButton>
+          <p id="first-cut-why" className="mt-2 text-xs text-ink-soft" data-testid="first-cut-why">
+            {readiness.technicallyComplete
+              ? "Normally starts by itself when the person filming taps “I've finished”."
+              : [
+                  readiness.missingEssential.length ? `Can't start yet. Still missing: ${missing.join(", ")}. Upload them or waive them above.` : "",
+                  readiness.pendingChecks ? `${readiness.pendingChecks} file(s) still being checked.` : "",
+                ].filter(Boolean).join(" ") || "Can't start yet."}
+          </p>
+        </form>
+      )}
+    </>
+  );
 
-        {story.status === "failed" && (
-          <section role="alert" className="rounded-lg border border-alert bg-alert-soft p-4 text-sm" data-testid="failed-banner">
-            <p className="font-medium">The first cut could not be made.</p>
-            <p className="mt-1">{story.next_action}</p>
-            <p className="mt-1 text-ink-soft">The footage is safe. If a service was briefly unavailable, try again; nothing needs to be uploaded again.</p>
-            <form action={retryFirstCut} className="mt-3">
-              <input type="hidden" name="storyId" value={story.id} />
-              <button className="rounded bg-ink px-4 py-2 font-medium text-white">Try the first cut again</button>
-            </form>
-          </section>
-        )}
-
-        <section id="brief" className={`${box} scroll-mt-4`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-serif text-xl">Production brief</h2>
-            <span className="text-xs text-ink-soft">
-              v{briefRow!.version} · {briefRow!.generator === "template" ? "format template (no AI)" : `drafted by ${briefRow!.model ?? "AI"}`} · {approved ? "approved" : "not yet approved"}
-            </span>
-          </div>
-          <p className="mt-3">{brief.summary}</p>
-          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-            <div><dt className="text-ink-soft">Central question</dt><dd>{brief.centralQuestion}</dd></div>
-            <div><dt className="text-ink-soft">Audience and outcome</dt><dd>{brief.audience}. {brief.outcome}</dd></div>
-            <div className="sm:col-span-2"><dt className="text-ink-soft">Angle</dt><dd>{brief.angle}</dd></div>
-          </dl>
-          <h3 className="mt-5 font-medium">Interview questions</h3>
-          <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">
-            {brief.interviewQuestions.map((q) => (
-              <li key={q.id}>{q.question} <span className="text-ink-soft">({q.purpose})</span></li>
-            ))}
-          </ol>
-          <h3 className="mt-5 font-medium">What to film</h3>
-          <ul className="mt-2 grid gap-3 sm:grid-cols-2">
-            {brief.shots.map((s) => (
-              <li key={s.id} className="grid grid-cols-[72px_1fr] gap-3 text-sm">
-                <div className="shot-diagram" dangerouslySetInnerHTML={{ __html: SHOT_LIBRARY[s.shotType as ShotTypeId].diagram }} />
-                <div>
-                  <p className="font-medium">{SHOT_LIBRARY[s.shotType as ShotTypeId].title} <span className="font-normal text-ink-soft">· {s.status}</span></p>
-                  <p>{s.whatToFilm}</p>
-                  <p className="text-ink-soft">{s.editorialPurpose}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-5 grid gap-4 text-sm sm:grid-cols-2">
-            <div><h3 className="font-medium">Evidence to check</h3><ul className="mt-1 list-disc pl-5 text-ink-soft">{brief.evidenceRequirements.map((x) => <li key={x}>{x}</li>)}</ul></div>
-            <div><h3 className="font-medium">Uncertainties</h3><ul className="mt-1 list-disc pl-5 text-ink-soft">{brief.uncertainties.map((x) => <li key={x}>{x}</li>)}</ul></div>
-          </div>
-          {brief.followUpQuestions.length > 0 && <p className="mt-4 rounded bg-ochre-soft p-3 text-sm">Before approving: {brief.followUpQuestions.join(" ")}</p>}
-          {!approved && (
-            <form action={approveBrief} className="mt-5">
-              <input type="hidden" name="briefId" value={briefRow!.id} />
-              <SubmitButton pending="Approving…" className="rounded bg-ink px-4 py-2 text-sm font-medium text-white disabled:opacity-60">Approve brief</SubmitButton>
+  const linksList = (
+    <ul className="mt-3 space-y-2 text-sm">
+      {(links ?? []).map((l) => (
+        <li key={l.id} className="flex items-center justify-between gap-2">
+          <span>
+            {l.label} <span className="text-ink-soft">· {l.revoked_at ? "switched off" : new Date(l.expires_at) < new Date() ? "expired" : `works until ${l.expires_at.slice(0, 10)}`}{l.submitted_at ? " · finished" : ""}</span>
+          </span>
+          {!l.revoked_at && (
+            <form action={revokeLink}>
+              <input type="hidden" name="linkId" value={l.id} />
+              <button className="text-xs underline">Switch off</button>
             </form>
           )}
-        </section>
+        </li>
+      ))}
+    </ul>
+  );
 
-        {approved && readiness && (
-          <section id="material" className={`${box} scroll-mt-4`}>
-            <h2 className="font-serif text-xl">Material</h2>
-            {error === "missing" && <p className="mt-2 text-sm text-alert">Essential shots are still missing.</p>}
-            <ul className="mt-3 divide-y divide-line text-sm">
-              {readiness.requirements.map((r) => (
-                <li key={r.id} className="flex flex-wrap items-center gap-2 py-2">
-                  <span className={r.satisfied ? "text-ok" : r.status === "essential" ? "text-alert" : "text-ink-soft"}>{r.satisfied ? "✓" : "○"}</span>
-                  <span className="font-medium">{SHOT_LIBRARY[r.shotType as ShotTypeId].title}</span>
-                  <span className="text-ink-soft">{r.status}{r.waived ? " · waived" : ""} · {r.mediaIds.length} clip(s)</span>
-                  {!r.satisfied && r.status === "essential" && (
-                    <form action={waiveShot} className="flex w-full flex-wrap items-end gap-2 sm:ml-auto sm:w-auto">
-                      <input type="hidden" name="requirementId" value={r.id} />
-                      <label className="text-xs text-ink-soft">Reason to waive or substitute
-                        <input name="reason" required className="mt-0.5 block w-56 max-w-full rounded border border-line px-2 py-1 text-sm text-ink" />
-                      </label>
-                      <button className="rounded border border-ink px-2 py-1">Waive</button>
-                    </form>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <h3 className="mt-4 font-medium">Uploaded files</h3>
-            <ul className="mt-2 space-y-1 text-sm">
-              {(media ?? []).map((m) => {
-                const findings = ((m.check_report as { findings?: Array<{ severity: string; message: string }> } | null)?.findings ?? []);
-                return (
-                  <li key={m.id}>
-                    <span className="font-medium">{m.original_name}</span> <span className="text-ink-soft">· {m.role} · {m.status}</span>
-                    {findings.map((f, i) => <span key={i} className={`ml-2 ${f.severity === "failure" ? "text-alert" : "text-ochre"}`}>{f.message}</span>)}
-                  </li>
-                );
-              })}
-              {!media?.length && <li className="text-ink-soft">Nothing uploaded yet.</li>}
-            </ul>
-            <form action={startFirstCut} className="mt-4">
-              <input type="hidden" name="storyId" value={id} />
-              <SubmitButton pending="Starting…" disabled={!readiness.technicallyComplete} aria-describedby="first-cut-why" className="rounded border border-ink px-3 py-1.5 text-sm disabled:opacity-40">Make first cut now</SubmitButton>
-              <p id="first-cut-why" className="mt-2 text-xs text-ink-soft" data-testid="first-cut-why">
-                {readiness.technicallyComplete
-                  ? "Normally starts automatically when the contributor finishes."
-                  : [
-                      readiness.missingEssential.length ? `Can't start yet. Still missing: ${readiness.missingEssential.map((r) => SHOT_LIBRARY[r.shotType as ShotTypeId].title).join(", ")}. Upload them or waive them above.` : "",
-                      readiness.pendingChecks ? `${readiness.pendingChecks} file(s) still being checked.` : "",
-                    ].filter(Boolean).join(" ") || "Can't start yet."}
-              </p>
-            </form>
-          </section>
-        )}
+  const sendSection = approved && (
+    <section id="share" className={`${box} scroll-mt-4`}>
+      <h2 className="font-serif text-xl">Send to the person filming</h2>
+      {send ? (
+        <SendPanel {...send} label={label ?? ""} />
+      ) : (
+        <form action={createLink} className="mt-3 flex flex-wrap items-end gap-2">
+          <input type="hidden" name="storyId" value={id} />
+          <label className="min-w-0 flex-1 text-xs text-ink-soft">Who is filming?
+            <input name="label" placeholder="e.g. Sam, site manager" className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" />
+          </label>
+          <SubmitButton pending="Preparing…" className="rounded bg-ink px-3 py-1.5 text-sm text-white">Prepare a link to send</SubmitButton>
+        </form>
+      )}
+      {!!links?.length && linksList}
+      <p className="mt-3 text-xs text-ink-soft">Film crew? Send the <a href={`/stories/${id}/print`} target="_blank" rel="noreferrer" className="underline">printable brief</a> too.</p>
+    </section>
+  );
 
-        {(jobs ?? []).length > 0 && (
-          <section id="first-cut" className={`${box} scroll-mt-4`}>
-            <h2 className="font-serif text-xl">First cut</h2>
-            {(jobs ?? []).map((r) => {
-              const rep = r.report as { status: string; needs?: string[]; planner?: { planner: string; editorNotes: string[] }; disclosure?: string };
-              return (
-                <div key={r.id} className="mt-3 text-sm">
-                  <p className="font-medium">Version {r.version} · {rep.status} · made with {r.method === "canva" ? "Canva" : "FFmpeg"}</p>
-                  {rep.needs?.length ? <p className="text-alert">{rep.needs.join(" ")}</p> : null}
-                  {rep.planner && <p className="text-ink-soft">Selection: {rep.planner.planner}. {rep.planner.editorNotes.join(" ")}</p>}
-                  {rep.status === "rendered" && r.id === jobs![0]!.id && <Link href={`/stories/${id}/review`} className="mt-1 inline-block rounded bg-ink px-3 py-1 text-white">Review and approve</Link>}
-                </div>
-              );
-            })}
-          </section>
-        )}
-      </div>
-
-      <aside className="space-y-4">
-        {approved && (
-          <section id="share" className={`${box} scroll-mt-4`}>
-            <h2 className="font-medium">Share the brief</h2>
-            {newLink && (
-              <div className="mt-3 rounded bg-ok-soft p-3 text-sm">
-                <p className="font-medium">Copy this link now. It is shown only once.</p>
-                <input readOnly value={`${env.appUrl}/c/${newLink}`} className="mt-2 w-full rounded border border-line bg-card px-2 py-1 font-mono text-xs" />
-              </div>
-            )}
-            <form action={createLink} className="mt-3 flex items-end gap-2">
-              <input type="hidden" name="storyId" value={id} />
-              <label className="min-w-0 flex-1 text-xs text-ink-soft">Who is it for?
-                <input name="label" placeholder="e.g. Site manager" className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" />
-              </label>
-              <SubmitButton pending="Creating…" className="rounded bg-ink px-3 py-1.5 text-sm text-white">Create link</SubmitButton>
-            </form>
-            <ul className="mt-3 space-y-2 text-sm">
-              {(links ?? []).map((l) => (
-                <li key={l.id} className="flex items-center justify-between gap-2">
-                  <span>
-                    {l.label} <span className="text-ink-soft">· {l.revoked_at ? "revoked" : new Date(l.expires_at) < new Date() ? "expired" : `until ${l.expires_at.slice(0, 10)}`}{l.submitted_at ? " · finished" : ""}</span>
-                  </span>
-                  {!l.revoked_at && (
-                    <form action={revokeLink}>
-                      <input type="hidden" name="linkId" value={l.id} />
-                      <button className="text-xs underline">Revoke</button>
-                    </form>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        <section className={box} aria-labelledby="tracking">
-          <h2 id="tracking" className="font-medium">Budget, time and outcomes</h2>
-          <p className="mt-1 text-xs text-ink-soft">Optional. Used for the monthly report and the cost per story. Leave blank what you don't know.</p>
-          <form action={saveTracking} className="mt-2 grid grid-cols-2 gap-3 text-sm">
-            <input type="hidden" name="storyId" value={id} />
-            <label className="col-span-2 text-xs text-ink-soft">Currency
-              <input name="currency" maxLength={3} pattern="[A-Za-z]{3}" defaultValue={story.currency ?? ""} className="mt-0.5 w-24 rounded border border-line px-2 py-1 text-sm uppercase text-ink" aria-describedby="help-currency" />
-              <span id="help-currency" className="mt-0.5 block">Three-letter code. All money below is in this currency. The default comes from the association.</span>
+  const results = (
+    <section id="results" className={`${box} scroll-mt-4`} aria-labelledby="results-h">
+      <h2 id="results-h" className="font-serif text-xl">Results</h2>
+      <form action={saveTracking} className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+        <input type="hidden" name="storyId" value={id} />
+        {RESULT_FIELDS.map(([k, l, unit, help, type]) => (
+          <label key={k} className="text-xs text-ink-soft">{l}{unit === "money" ? ` (${story.currency})` : ""}
+            <input name={k} type={type} step="any" min={type === "number" ? 0 : undefined} inputMode={type === "number" ? "decimal" : undefined} defaultValue={(story as Record<string, unknown>)[k] as string ?? ""} aria-describedby={`help-${k}`} className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" />
+            <span id={`help-${k}`} className="mt-0.5 block">{help}</span>
+          </label>
+        ))}
+        <details className="sm:col-span-3">
+          <summary className="cursor-pointer text-xs text-ink-soft">More: currency, contractor fees, processing costs and hours</summary>
+          <div className="mt-2 grid gap-3 sm:grid-cols-3">
+            <label className="text-xs text-ink-soft">Currency
+              <input name="currency" maxLength={3} pattern="[A-Za-z]{3}" defaultValue={story.currency ?? ""} className="mt-0.5 w-24 rounded border border-line px-2 py-1 text-sm uppercase text-ink" />
+              <span className="mt-0.5 block">Three-letter code, from the association by default.</span>
             </label>
-            {TRACKING_FIELDS.map(([k, label, unit, help, type]) => (
-              <label key={k} className="text-xs text-ink-soft">{label}{unit === "money" ? ` (${story.currency})` : unit === "hours" ? " (hours)" : ""}
-                <input name={k} type={type} step="any" min={type === "number" ? 0 : undefined} inputMode={type === "number" ? "decimal" : undefined} defaultValue={(story as Record<string, unknown>)[k] as string ?? ""} aria-describedby={`help-${k}`} className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" />
-                <span id={`help-${k}`} className="mt-0.5 block">{help}</span>
+            {MORE_FIELDS.map(([k, l, unit, help, type]) => (
+              <label key={k} className="text-xs text-ink-soft">{l}{unit === "money" ? ` (${story.currency})` : unit === "hours" ? " (hours)" : ""}
+                <input name={k} type={type} step="any" min={0} inputMode="decimal" defaultValue={(story as Record<string, unknown>)[k] as string ?? ""} className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" />
+                <span className="mt-0.5 block">{help}</span>
               </label>
             ))}
-            <button className="col-span-2 rounded border border-ink px-3 py-1.5">Save</button>
-          </form>
-          <h3 className="mt-4 text-sm font-medium">Reported outcomes</h3>
-          <p className="text-xs text-ink-soft">Record what people reported after publication. This does not claim the story caused it.</p>
-          <ul className="mt-2 space-y-1 text-sm">{(outcomes ?? []).map((o) => <li key={o.id}>{o.reported_on}: {OUTCOME_LABEL[o.kind]} ×{o.count}. {o.note} <span className="text-ink-soft">({o.reported_by})</span></li>)}</ul>
-          <form action={addOutcome} className="mt-2 grid gap-2 text-sm">
-            <input type="hidden" name="storyId" value={id} />
-            <div className="flex gap-2">
-              <select name="kind" aria-label="Outcome type" className="flex-1 rounded border border-line px-2 py-1">{Object.entries(OUTCOME_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-              <input name="count" type="number" min={1} defaultValue={1} aria-label="How many" className="w-16 rounded border border-line px-2 py-1" />
-            </div>
-            <label className="text-xs text-ink-soft">What was reported
-              <input name="note" required minLength={3} className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" /></label>
-            <label className="text-xs text-ink-soft">Reported by (person or organisation)
-              <input name="reported_by" className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" /></label>
-            <button className="rounded border border-ink px-3 py-1.5">Add outcome</button>
+          </div>
+        </details>
+        <div className="sm:col-span-3"><SubmitButton pending="Saving…" className="rounded border border-ink px-3 py-1.5">Save results</SubmitButton></div>
+      </form>
+      <h3 className="mt-5 text-sm font-medium">What happened after publication</h3>
+      <p className="text-xs text-ink-soft">Record what people reported. This does not claim the story caused it.</p>
+      <ul className="mt-2 space-y-1 text-sm">{(outcomes ?? []).map((o) => <li key={o.id}>{o.reported_on}: {OUTCOME_LABEL[o.kind]} ×{o.count}. {o.note} <span className="text-ink-soft">({o.reported_by})</span></li>)}</ul>
+      <form action={addOutcome} className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+        <input type="hidden" name="storyId" value={id} />
+        <div className="flex gap-2 sm:col-span-2">
+          <select name="kind" aria-label="Outcome type" className="flex-1 rounded border border-line px-2 py-1">{Object.entries(OUTCOME_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          <input name="count" type="number" min={1} defaultValue={1} aria-label="How many" className="w-16 rounded border border-line px-2 py-1" />
+        </div>
+        <label className="text-xs text-ink-soft">What was reported
+          <input name="note" required minLength={3} className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" /></label>
+        <label className="text-xs text-ink-soft">Reported by (person or organisation)
+          <input name="reported_by" className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" /></label>
+        <div><button className="rounded border border-ink px-3 py-1.5">Add outcome</button></div>
+      </form>
+    </section>
+  );
+
+  return (
+    <main className="mx-auto max-w-4xl space-y-6">
+      <div>
+        <p className="text-sm text-ink-soft">{assocName}{story.illustrative ? " · fictional demonstration" : ""}</p>
+        <h1 className="font-serif text-3xl">{story.title}</h1>
+      </div>
+
+      <StageHeader status={story.status} />
+      <section className="flex flex-wrap items-center gap-3 rounded-lg border border-ink bg-card p-4" aria-label="Next action" data-testid="next-action">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs uppercase tracking-wide text-ink-soft">Next action</p>
+          <p className="font-medium">{step.label}</p>
+          {step.detail && <p className="text-sm text-ink-soft">{step.detail}</p>}
+        </div>
+        {/* In-page anchors are plain links: a client-side hash change stops the next server action redirect from refreshing the page. */}
+        {step.href?.startsWith("#") && <a href={step.href} className="rounded bg-ink px-4 py-2 text-sm font-medium text-white">{step.button}</a>}
+        {step.href && !step.href.startsWith("#") && <Link href={step.href} className="rounded bg-ink px-4 py-2 text-sm font-medium text-white">{step.button}</Link>}
+      </section>
+      {error && <p role="alert" className="rounded bg-alert-soft p-3 text-sm">{MESSAGES[error] ?? "Something went wrong. Try again."}</p>}
+      {saved && <p role="status" className="rounded bg-ok-soft p-3 text-sm">{saved === "redraft" ? "Here's a new draft. The earlier one is kept." : "Saved. The earlier version is kept."}</p>}
+
+      {story.status === "failed" && (
+        <section role="alert" className="rounded-lg border border-alert bg-alert-soft p-4 text-sm" data-testid="failed-banner">
+          <p className="font-medium">The first cut could not be made.</p>
+          <p className="mt-1">{story.next_action}</p>
+          <p className="mt-1 text-ink-soft">The footage is safe. If a service was briefly unavailable, try again; nothing needs to be uploaded again.</p>
+          <form action={retryFirstCut} className="mt-3">
+            <input type="hidden" name="storyId" value={story.id} />
+            <SubmitButton pending="Starting…" className="rounded bg-ink px-4 py-2 font-medium text-white">Try the first cut again</SubmitButton>
           </form>
         </section>
-        <section className={box}>
-          <h2 className="font-medium">Safety and permissions</h2>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-soft">{brief.safetyAndPermissions.map((s) => <li key={s}>{s}</li>)}</ul>
+      )}
+
+      {/* Current stage first; earlier stages fold into one line each. */}
+      {editorDraft ? (
+        <section id="brief" className={`${box} scroll-mt-4`}>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-serif text-xl">The brief</h2>
+            <span className="text-xs text-ink-soft">Draft, not shared yet</span>
+          </div>
+          <p className="mt-1 text-sm text-ink-soft">Change anything below, then approve it. Only the approved brief goes to the person filming.</p>
+          {brief.followUpQuestions.length > 0 && <p className="mt-3 rounded bg-ochre-soft p-3 text-sm"><span className="font-medium">To answer first:</span> {brief.followUpQuestions.join(" ")}</p>}
+          <BriefEditor brief={brief as unknown as import("@/components/brief-editor").EditableBrief} storyId={id} save={saveBrief} shotOptions={Object.values(SHOT_LIBRARY).map((s) => ({ id: s.id, title: s.title, whatToFilm: s.whatToFilm }))} />
+          <details className="mt-5">
+            <summary className="cursor-pointer text-sm font-medium">Facts to check, unknowns and safety notes</summary>
+            {briefChecks}
+          </details>
+          <div className="mt-6 flex flex-wrap items-start gap-4 border-t border-line pt-4">
+            <form action={approveBrief}>
+              <input type="hidden" name="briefId" value={briefRow!.id} />
+              <SubmitButton pending="Approving…" className="rounded bg-ink px-4 py-2 text-sm font-medium text-white disabled:opacity-60">Approve and send</SubmitButton>
+            </form>
+            <form action={redraftBrief} className="flex min-w-0 flex-1 flex-wrap items-end gap-2">
+              <input type="hidden" name="storyId" value={id} />
+              <label className="min-w-0 flex-1 text-xs text-ink-soft">What should change? (optional)
+                <input name="note" maxLength={1000} placeholder="e.g. focus on the bank loan, not the panels" className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" />
+              </label>
+              <SubmitButton pending="Redrafting…" className="rounded border border-ink px-3 py-1.5 text-sm">Redraft</SubmitButton>
+            </form>
+          </div>
+          <p className="mt-2 text-xs text-ink-soft">Save your edits before approving: unsaved changes aren't approved.</p>
         </section>
-      </aside>
+      ) : (
+        <details id="brief" className={`${fold} scroll-mt-4`} open={stage === 1 && !media?.length && !send}>
+          <summary className="cursor-pointer p-4 font-medium">Brief · approved · {brief.shots.filter((s) => s.status === "essential").length} essential shots</summary>
+          <div className="px-5 pb-5">{briefReadOnly}{briefChecks}<p className="mt-4 text-sm"><a href={`/stories/${id}/print`} target="_blank" rel="noreferrer" className="underline">Printable brief</a></p></div>
+        </details>
+      )}
+
+      {approved && stage === 1 && sendSection}
+
+      {approved && readiness && (stage === 1 ? (
+        <section id="material" className={`${box} scroll-mt-4`}>
+          <h2 className="font-serif text-xl">Footage</h2>
+          {material}
+        </section>
+      ) : (
+        <details id="material" className={`${fold} scroll-mt-4`}>
+          <summary className="cursor-pointer p-4 font-medium">Footage · {(media ?? []).length} file{(media ?? []).length === 1 ? "" : "s"} received</summary>
+          <div className="px-5 pb-5">{material}</div>
+        </details>
+      ))}
+
+      {approved && stage > 1 && (
+        <details className={fold}>
+          <summary className="cursor-pointer p-4 font-medium">Links sent · {(links ?? []).length}</summary>
+          <div className="px-5 pb-5">{linksList}</div>
+        </details>
+      )}
+
+      {latestRendered && (
+        <section id="first-cut" className={`${box} scroll-mt-4`}>
+          <h2 className="font-serif text-xl">First cut</h2>
+          <p className="mt-1 text-sm text-ink-soft">Version {renders![0]!.version}, made {new Date(renders![0]!.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "long" })}. {stage >= 4 ? "Signed off." : "Watch it, fix anything, and send it for sign-off."}</p>
+          <Link href={`/stories/${id}/review`} className="mt-3 inline-block rounded bg-ink px-4 py-2 text-sm font-medium text-white">{stage >= 5 ? "Download the package" : stage >= 4 ? "Open the film and package" : stage === 3 ? "See sign-off" : "Watch and review"}</Link>
+        </section>
+      )}
+
+      {stage >= 4 ? results : (
+        <details className={fold}>
+          <summary className="cursor-pointer p-4 text-sm text-ink-soft">Budget and results (filled in after publication)</summary>
+          <div className="px-1 pb-1">{results}</div>
+        </details>
+      )}
     </main>
   );
 }

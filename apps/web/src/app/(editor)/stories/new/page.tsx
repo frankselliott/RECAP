@@ -24,7 +24,8 @@ async function createStory(form: FormData) {
     associationId: assoc.id,
     associationName: assoc.name,
     format: form.get("format"),
-    entryPoint: form.get("entryPoint"),
+    // Inferred rather than asked: starting from existing footage is the only case that changes the brief.
+    entryPoint: form.get("captureMethod") === "existing-material" ? "existing-material" : "association-proposed",
     captureMethod: form.get("captureMethod"),
     whatIsHappening: form.get("whatIsHappening"),
     audience: form.get("audience"),
@@ -56,6 +57,14 @@ async function createStory(form: FormData) {
 }
 
 const field = "mt-1 w-full rounded border border-line bg-card px-3 py-2";
+
+const svg = (body: string) => `<svg viewBox="0 0 64 48" width="64" height="48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const CAPTURE = [
+  { id: "guided-phone", label: "On a phone", hint: "A member films, guided step by step", icon: svg('<rect x="22" y="4" width="20" height="40" rx="4"/><circle cx="32" cy="38" r="2"/>') },
+  { id: "film-crew", label: "Film crew", hint: "A professional crew films it", icon: svg('<rect x="6" y="14" width="36" height="24" rx="3"/><path d="M42 22l14-8v24l-14-8z"/><circle cx="16" cy="8" r="5"/><circle cx="30" cy="8" r="5"/>') },
+  { id: "remote-interview", label: "Video call", hint: "Interview over a call, plus local shots", icon: svg('<rect x="6" y="6" width="52" height="30" rx="3"/><path d="M22 44h20M32 36v8"/><circle cx="32" cy="18" r="5"/><path d="M24 30c2-4 14-4 16 0"/>') },
+  { id: "existing-material", label: "Existing footage", hint: "Footage or an interview that already exists", icon: svg('<rect x="8" y="10" width="40" height="30" rx="3"/><path d="M16 4h40v30"/><path d="M24 20l10 6-10 6z"/>') },
+];
 
 export default async function NewStory({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { sb } = await requireUser();
@@ -96,37 +105,35 @@ export default async function NewStory({ searchParams }: { searchParams: Promise
           <input name="targetDate" type="date" required className={field} />
         </label>
 
+        <fieldset>
+          <legend className="text-sm font-medium">How will it be filmed?</legend>
+          <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {CAPTURE.map((c, i) => (
+              <label key={c.id} className="cursor-pointer rounded-lg border border-line bg-card p-3 text-sm has-[:checked]:border-ink has-[:checked]:ring-2 has-[:checked]:ring-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink">
+                <input type="radio" name="captureMethod" value={c.id} defaultChecked={i === 0} className="sr-only" />
+                <span aria-hidden className="block h-12 text-ink" dangerouslySetInnerHTML={{ __html: c.icon }} />
+                <span className="mt-2 block font-medium">{c.label}</span>
+                <span className="block text-xs text-ink-soft">{c.hint}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend className="text-sm font-medium">What kind of story?</legend>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {formats.filter((f) => f.enabled).map((f, i) => (
+              <label key={f.id} className="cursor-pointer rounded-full border border-line bg-card px-3 py-1.5 text-sm has-[:checked]:border-ink has-[:checked]:bg-ink has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink">
+                <input type="radio" name="format" value={f.id} defaultChecked={i === 0} className="sr-only" />
+                {f.name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
         <details className="rounded border border-line bg-card p-4">
-          <summary className="cursor-pointer text-sm font-medium">Format, capture and optional details</summary>
+          <summary className="cursor-pointer text-sm font-medium">Optional details</summary>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <label className="block text-sm">
-              Story format
-              <select name="format" className={field} defaultValue="member-story">
-                {formats.map((f) => (
-                  <option key={f.id} value={f.id} disabled={!f.enabled}>
-                    {f.name}
-                    {f.enabled ? "" : " (coming later)"}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block text-sm">
-              How it started
-              <select name="entryPoint" className={field} defaultValue="association-proposed">
-                <option value="association-proposed">Association proposed it</option>
-                <option value="recap-identified">RECAP identified it</option>
-                <option value="existing-material">Existing footage or interview</option>
-              </select>
-            </label>
-            <label className="block text-sm">
-              How it will be filmed
-              <select name="captureMethod" className={field} defaultValue="guided-phone">
-                <option value="guided-phone">Phone or camera, guided</option>
-                <option value="film-crew">Professional film crew</option>
-                <option value="remote-interview">Remote interview (+ optional local footage)</option>
-                <option value="existing-material">Existing or archive material</option>
-              </select>
-            </label>
             <label className="block text-sm">
               Lead or supporting
               <select name="priority" className={field} defaultValue="supporting">

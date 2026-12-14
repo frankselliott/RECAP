@@ -1,6 +1,8 @@
 /** Where a story is in its cycle, and the one thing to do next. Server component; no client code. */
 
-export const STAGES = ["Brief", "Filming", "First cut", "Review", "Approved", "Packaged"] as const;
+export const STAGES = ["Brief", "Filming", "First cut", "Sign-off", "Package"] as const;
+/** Index past the last stage: everything done. */
+export const DONE = STAGES.length;
 
 const STAGE_OF: Record<string, number> = {
   "brief-draft": 0,
@@ -9,9 +11,9 @@ const STAGE_OF: Record<string, number> = {
   "needs-material": 1,
   "first-cut-running": 2,
   failed: 2,
-  "first-cut-ready": 3,
-  "in-review": 3,
-  "changes-requested": 3,
+  "first-cut-ready": 2,
+  "in-review": 2,
+  "changes-requested": 2,
   "awaiting-association": 3,
   "awaiting-featured-org": 3,
   approved: 4,
@@ -49,7 +51,7 @@ export function nextStep(p: { id: string; status: string; nextAction: string | n
     case "brief-draft":
       return { label, detail: "Check the brief below, then approve it so it can be shared.", href: "#brief", button: "Go to the brief" };
     case "brief-approved":
-      return { label, detail: "Create a contributor link and send it to whoever is filming.", href: "#share", button: "Create a link" };
+      return { label, detail: "Send the assignment to whoever is filming: a message, WhatsApp, email or a QR code.", href: "#share", button: "Send it" };
     case "capturing":
     case "needs-material":
       return { label, detail: p.missing.length ? `Still missing: ${p.missing.join(", ")}.` : "All essential shots are in. The first cut can start.", href: "#material", button: "See the material" };
@@ -59,8 +61,11 @@ export function nextStep(p: { id: string; status: string; nextAction: string | n
       return { label, detail: "The footage is safe. Try the first cut again from the banner below." };
     case "approved":
     case "packaged":
-      return { label, ...review, button: p.status === "packaged" ? "Download the package" : "Open the review" };
+      return { label, ...review, button: p.status === "packaged" ? "Download the package" : "Make the package" };
+    case "awaiting-association":
+    case "awaiting-featured-org":
+      return { label, detail: "The association has the film. You'll see their sign-off here.", ...review, button: "See sign-off" };
     default:
-      return p.hasCut ? { label, ...review } : { label };
+      return p.hasCut ? { label, ...review, button: "Watch and review" } : { label };
   }
 }

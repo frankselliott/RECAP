@@ -52,11 +52,11 @@ await check("the simulated phone assignment works and sends nothing off the devi
     if (r.method() !== "GET" || u.port === "54321" || u.pathname.startsWith("/api/") || u.hostname.includes("canva")) sent.push(`${r.method()} ${r.url()}`);
   });
   await p.goto(APP + "/demo/workflow/contributor", { waitUntil: "networkidle" });
-  await p.check('input[type="checkbox"]');
+  await p.check('#consent input[type="checkbox"]');
   await p.click('button:has-text("I\'ve finished")');
   await p.getByText("Still needed").waitFor();
   const video = { name: "my-take.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(200_000, 1) };
-  const inputs = p.locator('input[type="file"]');
+  const inputs = p.locator('article input[type="file"]');
   await inputs.nth(0).setInputFiles(video); // interview card
   await inputs.nth(1).setInputFiles({ ...video, name: "site-wide.mp4" }); // wide shot card
   await p.getByText("2 of 2 essential shots added").waitFor({ timeout: 10_000 });
@@ -78,7 +78,7 @@ await check("every file the completed example points at exists and is served", a
     const r = await fetch(`${APP}/demo/solar-food-line/${n}`, { method: "HEAD" });
     assert.equal(r.status, 200, n);
   }
-  assert.equal(d.approvals.length, 3);
+  assert.equal(d.approvals.length, 2); // editor, then association;
   return `${names.length} files`;
 });
 

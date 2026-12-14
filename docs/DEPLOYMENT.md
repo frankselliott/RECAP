@@ -18,6 +18,8 @@ Nothing is deployed yet. The hosted Supabase project exists: `ckicrwphoxeohlowmq
 | Worker | `OPENAI_API_KEY` (transcription), `ANTHROPIC_API_KEY` or the Workload Identity Federation variables (editorial selection) | **yes** |
 | Web server and worker | `CANVA_CLIENT_ID` (not secret), `CANVA_CLIENT_SECRET`, `CANVA_TOKEN_KEY` | **yes** (except the ID) |
 | Web | `APP_URL`, `MAX_UPLOAD_BYTES`, `CONTRIBUTOR_LINK_TTL_DAYS` | no |
+| Worker (email notifications, optional) | `RESEND_API_KEY` | **yes** |
+| Worker (email notifications, optional) | `NOTIFY_FROM` (a sender on a domain verified in Resend), `APP_URL` (for links in the email) | no |
 
 The legacy key names (`NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) still work as fallbacks. Supabase plans to retire legacy keys in late 2026 or early 2027, so use the new keys.
 
@@ -52,7 +54,7 @@ npm run hosted -- jobs [story-id]    # were uploads checked? "none was ever clai
 npm run hosted -- duplicates         # stories that look like repeats (same association, due date and title words); deletes nothing
 ```
 
-After pulling new migrations, run `npx supabase db push --remote` before redeploying the web app.
+After pulling new migrations, run `npx supabase db push --remote` before redeploying the web app. The critique round added `20261214070000_ux_fixes.sql`, `20261214080000_heartbeat_notifications.sql` and `20261214090000_two_approvals.sql`.
 
 ### Smoke test against the hosted project
 
@@ -135,10 +137,13 @@ The worker is a long-running poller, so it needs an always-on container, not a s
    | `OPENAI_API_KEY` | for transcription (the image defaults to `TRANSCRIPTION_PROVIDER=openai-whisper-1`) |
    | `ANTHROPIC_API_KEY` | optional. Without it the rule-based editor makes the cut, and the review page says so |
    | Canva variables | later, same names as on Vercel |
+   | `RESEND_API_KEY`, `NOTIFY_FROM`, `APP_URL` | optional. With them, editors get an email when a first cut is ready or something needs attention, and association reviewers when it's their turn to sign off. Without them the notices only appear on the "This week" page |
 
    No OpenAI key yet? Add `WITH_LOCAL_ASR=true` and `TRANSCRIPTION_PROVIDER=local-whisper`. Railway passes variables to the build as build arguments, so the image then includes Whisper (bigger and slower).
 4. Settings: no public networking (the worker makes outbound calls only). Restart policy: Always. Resources: at least 2 vCPU and 4 GB RAM.
-5. Deploy, then check the logs for the worker's start line. A story's "Check footage" job should finish within a minute of an upload.
+5. Deploy, then check the logs for the worker's start line. Within a minute the editor header should say "Processing online" (the worker writes a heartbeat every 30 seconds). A story's "Check footage" job should finish within a minute of an upload.
+
+`GET /api/health` on the web app returns 200 with `{database, processing, waitingJobs, oldestWaitingMinutes}` while the worker is alive, and 503 when the database can't be reached or no worker has been seen for three minutes. Point an uptime monitor at it.
 
 Fly.io works the same way with `fly launch --dockerfile apps/worker/Dockerfile --no-public-ips` and `fly secrets set` for the keys.
 

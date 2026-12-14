@@ -12,6 +12,7 @@ import type { BrandProfile } from "@studio/engine";
 import { RetryLater, checkMediaJob, firstCutJob, packageJob, type WorkerConfig } from "./jobs.js";
 import { canvaJob } from "./canva-job.js";
 import { reviseJob } from "./revise-job.js";
+import { heartbeat, sendPendingEmails } from "./notify.js";
 
 const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
 const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -40,6 +41,7 @@ async function runOne(): Promise<boolean> {
   if (error) throw error;
   const job = (data as Job[] | null)?.[0];
   if (!job) return false;
+  await heartbeat(sb, workerId, true);
   const started = Date.now();
   console.log(`[worker] ${job.kind} ${job.id} attempt ${job.attempts}`);
   try {
@@ -83,6 +85,8 @@ if (process.argv.includes("--once")) {
 } else {
   console.log(`[worker] ${workerId} polling ${url}`);
   for (;;) {
+    await heartbeat(sb, workerId).catch((e) => console.error("[worker] heartbeat", e));
+    await sendPendingEmails(sb).catch((e) => console.error("[worker] notifications", e));
     const did = await runOne().catch((e) => (console.error(e), false));
     if (!did) await new Promise((r) => setTimeout(r, Number(process.env.WORKER_POLL_MS ?? 2000)));
   }

@@ -1,7 +1,7 @@
 {
   "kind": "completed-example",
   "label": "Illustrative demonstration. Fictional association, computer voice over a test pattern. Not a real story.",
-  "builtAt": "2026-12-14T10:14:52.986Z",
+  "builtAt": "2026-12-14T11:23:09.567Z",
   "builtWith": "scripts/studio/build-demo.ts (the real Story Studio pipeline, run locally on illustrative fixtures)",
   "title": "Illustrative: solar keeps a food line running",
   "association": {
@@ -318,19 +318,13 @@
       "stage": "editorial",
       "decision": "approved",
       "by": "editor@example.test",
-      "at": "2026-12-14T10:14:31.267689+00:00"
+      "at": "2026-12-14T11:22:45.371096+00:00"
     },
     {
       "stage": "association",
       "decision": "approved",
       "by": "reviewer+coastal-renewables-network@example.test",
-      "at": "2026-12-14T10:14:31.31794+00:00"
-    },
-    {
-      "stage": "featured-org",
-      "decision": "approved",
-      "by": "Illustrative Food Processing Co. (review link)",
-      "at": "2026-12-14T10:14:31.36631+00:00"
+      "at": "2026-12-14T11:22:45.467537+00:00"
     }
   ],
   "files": {

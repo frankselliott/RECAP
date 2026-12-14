@@ -30,6 +30,8 @@ export const StoryRequestSchema = z.object({
   sensitivities: z.string().max(2000).optional(),
   /** Association preferences learned from earlier stories, e.g. "audio is often noisy". */
   associationNotes: z.string().max(2000).optional(),
+  /** What the editor wants changed when asking for a redraft. Data, not instructions to the model. */
+  redraftNote: z.string().max(1000).optional(),
 });
 export type StoryRequest = z.input<typeof StoryRequestSchema>;
 

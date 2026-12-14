@@ -10,7 +10,7 @@ const STEPS: { n: number; who: string; what: string; see?: [string, string] }[] 
   { n: 2, who: "Member on site, on a phone", what: "Opens a private link (no app, no account). Each shot comes with a diagram, how long to film, and why it matters. Uploads resume after a dropped signal. Each clip is checked for length, sound and light straight away." },
   { n: 3, who: "Story Studio, automatically", what: "Transcribes the interview, picks complete statements that answer the central question, lays supporting shots over the words they illustrate, and renders branded landscape and vertical films with captions. Anything the speaker says that conflicts with the brief is flagged.", see: ["film", "Watch the film"] },
   { n: 4, who: "RECAP editor", what: "Watches the first cut, leaves timecoded notes, confirms flagged facts, and makes focused fixes (a misheard word, a speaker's name, a weak opening) without anyone filming again.", see: ["review", "See the fact check and versions"] },
-  { n: 5, who: "Association reviewer, then the featured organisation", what: "Each approves the same version in order. The featured organisation uses its own expiring link and needs no account. A change sends it back.", see: ["review", "See the approvals"] },
+  { n: 5, who: "Association reviewer", what: "Signs off the same version the editor approved. The featured organisation already agreed at filming; if it asks to see the film, it gets its own expiring link with no account. A change sends it back.", see: ["review", "See the sign-off"] },
   { n: 6, who: "Association", what: "Downloads the package: films, subtitles, story sheet, written story and social post drafts in the speaker's own words. Nothing is posted automatically.", see: ["package", "See the package"] },
 ];
 
@@ -63,7 +63,7 @@ export default async function Workflow() {
           <p className="mt-2 text-sm text-ink-soft">Screens from the signed-in editor app, captured from the run that made the completed example. Editors sign in; this demo cannot reach that app.</p>
           <div className="mt-4 space-y-6">
             {[
-              ["review.jpg", "Review page: the film with timecoded notes, the fact check confirmed by an editor, the three approval stages and the version history."],
+              ["review.jpg", "Review page: the film with timecoded notes, the fact check confirmed by an editor, the two sign-offs and the version history."],
               ["stories.jpg", "Stories screen: what each story needs next, with budget, time and outcome tracking and a CSV and monthly report export."],
             ].map(([f, cap]) => (
               <figure key={f}>

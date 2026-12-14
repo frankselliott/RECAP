@@ -65,7 +65,8 @@ async function signIn(ctx) {
 
   // C1: the template brief names the battery and the cool room.
   await p.goto(`${APP}/stories/${made[0].id}`);
-  const briefText = await p.locator("#brief").innerText();
+  // The brief is now editable: its text lives in form fields.
+  const briefText = (await p.locator("#brief").innerText()) + "\n" + (await p.locator("#brief textarea, #brief input").evaluateAll((els) => els.map((e) => e.value).join("\n")));
   assert.match(briefText, /battery and the cool room/);
   assert.match(briefText, /A wide shot of the winery/);
   ok("brief asks for the battery and the cool room");
@@ -75,8 +76,8 @@ async function signIn(ctx) {
   assert.equal(await p.locator('[data-testid="stage-header"] [aria-current="step"]').innerText(), "Brief");
   const next = p.getByTestId("next-action");
   assert.match(await next.innerText(), /Review and approve the brief/);
-  await next.locator('a:has-text("Go to the brief")').click();
-  await p.click('button:has-text("Approve brief")');
+  await next.locator("a").first().click();
+  await p.click('button:has-text("Approve and send")');
   await p.getByTestId("first-cut-why").waitFor({ timeout: 30000 });
   assert.equal(await p.locator('[data-testid="stage-header"] [aria-current="step"]').innerText(), "Filming");
   assert.match(await p.getByTestId("first-cut-why").innerText(), /Still missing: .*Interview/i);
@@ -108,7 +109,7 @@ async function signIn(ctx) {
   // B6/C9: phone width.
   const phone = await b.newContext({ viewport: { width: 400, height: 800 }, storageState: await ctx.storageState() });
   const pp = await phone.newPage();
-  await pp.goto(APP + "/");
+  await pp.goto(APP + "/?view=all");
   const card = pp.getByTestId("story-cards").locator("li").first();
   assert.ok(await card.isVisible());
   const box = await card.boundingBox();

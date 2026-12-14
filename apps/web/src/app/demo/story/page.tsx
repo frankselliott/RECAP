@@ -19,7 +19,7 @@ export default async function DemoStoryPage() {
         <p className="text-xs font-medium uppercase tracking-wide text-ok">Completed example · built {new Date(d.builtAt).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" })}</p>
         <h1 className="mt-1 font-serif text-3xl">{d.title}</h1>
         <p className="mt-2 text-ink-soft">
-          {d.association.name} · {d.format.replace(/-/g, " ")} · filmed on a phone by a member · version {latest?.version} approved by all three reviewers
+          {d.association.name} · {d.format.replace(/-/g, " ")} · filmed on a phone by a member · version {latest?.version} signed off by the editor and the association
         </p>
       </header>
 
@@ -32,7 +32,7 @@ export default async function DemoStoryPage() {
               <track kind="captions" src={demoFile(d.files.subtitles.replace(/\.srt$/, ".vtt"))} srcLang="en" label="English" />
             </video>
             <figcaption id="film-note" className="mt-2 text-sm text-ink-soft">
-              Landscape film, {fmtSec(latest?.durationSec)}. Captions are burned in. Edited and branded by Story Studio with FFmpeg (not Canva). Every word is the speaker&apos;s own, in the order chosen by the editorial planner and then corrected by an editor.
+              Landscape film, {fmtSec(latest?.durationSec)}. Captions are burned in. Edited and branded automatically by Story Studio, not made in Canva. Every word is the speaker&apos;s own; an editor then corrected the captions.
             </figcaption>
           </figure>
           <figure>
@@ -101,7 +101,7 @@ export default async function DemoStoryPage() {
       </section>
 
       <section aria-labelledby="review" className="rounded-lg border border-line bg-card p-5">
-        <h2 id="review" className="font-serif text-2xl">3. Fact check, versions and approvals</h2>
+        <h2 id="review" className="font-serif text-2xl">3. Fact check, versions and sign-off</h2>
         <h3 className="mt-4 font-medium">Fact check</h3>
         <p className="mt-1 text-sm text-ink-soft">Times here are positions in the original interview recording. The story sheet below uses positions in the finished film.</p>
         {d.verification.length === 0 ? (
@@ -121,7 +121,7 @@ export default async function DemoStoryPage() {
         <ol className="mt-2 space-y-2 text-sm">
           {d.versions.map((v) => (
             <li key={v.version}>
-              <span className="font-medium">Version {v.version}</span> · {fmtSec(v.durationSec)} · {v.version === 1 ? `first cut, selected by the ${v.planner ?? "planner"} planner` : "focused revision by an editor (re-rendered, no new uploads)"}
+              <span className="font-medium">Version {v.version}</span> · {fmtSec(v.durationSec)} · {v.version === 1 ? "first cut, chosen automatically from the interview" : "focused revision by an editor (re-rendered, no new uploads)"}
               {v.changes.length > 0 && <ul className="mt-1 list-disc pl-5 text-ink-soft">{v.changes.map((c, i) => <li key={i}>{c}</li>)}</ul>}
             </li>
           ))}

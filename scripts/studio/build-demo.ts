@@ -91,11 +91,11 @@ const v2 = await latestRender();
 assert.equal(v2.version, 2, "revised version not made");
 step(`revised v2: ${(v2.report.revision?.changes ?? []).join(" | ")}`);
 
-// 5. Three approvals on v2, through the same rules the web pages use.
+// 5. Two sign-offs on v2 (editor, then association), through the same rules the web pages use.
+// The featured organisation agreed at filming, so its optional review is not requested.
 const asEditor: Actor = { userId: editor, label: DEMO_EDITOR.email, recapEditor: true, reviewerFor: [] };
 const asReviewer: Actor = { userId: reviewer, label: reviewerEmail(def.slug), recapEditor: false, reviewerFor: [assoc] };
-const asOrg: Actor = { label: "Illustrative Food Processing Co. (review link)", recapEditor: false, reviewerFor: [], featuredOrgLinkFor: v2.id };
-for (const [stage, actor] of [["editorial", asEditor], ["association", asReviewer], ["featured-org", asOrg]] as const) {
+for (const [stage, actor] of [["editorial", asEditor], ["association", asReviewer]] as const) {
   const r = await recordDecision(sb, { storyId: S.storyId, renderId: v2.id, stage, decision: "approved", actor });
   assert.ok(r.ok, `${stage}: ${JSON.stringify(r)}`);
 }

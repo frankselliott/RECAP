@@ -40,6 +40,7 @@ export class AnthropicBriefGenerator implements BriefGenerator {
       req.sensitivities ? `Sensitivities: ${req.sensitivities}` : "",
       req.associationNotes ? `Notes from earlier stories with this association: ${req.associationNotes}` : "",
       "</commissioner_input>",
+      req.redraftNote ? `<editor_redraft_request>\n${req.redraftNote}\n</editor_redraft_request>\nThis is a redraft: change what the editor asks for, as long as it stays within the rules.` : "",
     ]
       .filter(Boolean)
       .join("\n");

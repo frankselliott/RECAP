@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { BrandProfileSchema, type BrandProfile } from "@studio/engine";
+import { canvaStatus } from "@studio/core";
+import { BrandProfileSchema, loadCanvaRegistry, type BrandProfile } from "@studio/engine";
+import { canvaServerEnv } from "@/lib/canva";
 import { SubmitButton } from "@/components/submit-button";
 import { actorFor, signed } from "@/lib/review";
 import { adminClient } from "@/lib/supabase/admin";
@@ -107,6 +109,10 @@ export default async function AssociationSettings({ params, searchParams }: { pa
   // Reviewer accounts: people who can approve for this association in the app.
   const { data: rev } = canEdit ? await adminClient().from("memberships").select("user_id, roles").eq("association_id", id) : { data: [] };
   const reviewerAccounts = await Promise.all(((rev ?? []) as { user_id: string; roles: string[] }[]).filter((r) => r.roles.includes("association_reviewer")).map(async (r) => (await adminClient().auth.admin.getUserById(r.user_id)).data.user?.email ?? r.user_id));
+  const canva = await canvaStatus(adminClient(), canvaServerEnv());
+  const hasVariants = !!(await loadCanvaRegistry()).associations[a.slug];
+  const canvaLine =
+    canva.state !== "connected" ? "Canva: not connected yet. Social cards are made without it; films are unaffected." : hasVariants ? "Canva: connected, using this association's own card designs." : "Canva: connected, but this association has no card designs yet, so its cards are made without Canva.";
   const c = brand?.colours ?? { primary: "#113D4B", accent: "#E0A030", text: "#1A1A1A", background: "#FFFFFF" };
 
   return (
@@ -116,6 +122,7 @@ export default async function AssociationSettings({ params, searchParams }: { pa
         <h1 className="mt-1 font-serif text-3xl">{a.name}</h1>
         {a.illustrative && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs">Fictional demonstration association</p>}
       </div>
+      <p className="text-sm text-ink-soft" data-testid="canva-line">{canvaLine}{canEdit && <> <Link href="/settings/canva" className="underline">Canva settings</Link></>}</p>
       {error && <p role="alert" className="rounded bg-alert-soft p-3 text-sm">{MESSAGES[error] ?? MESSAGES.save}</p>}
       {saved && <p role="status" className="rounded bg-ok-soft p-3 text-sm">{saved === "brand" ? `Brand saved as version ${brandRow?.version}. New films use it; earlier films keep their brand.` : "Saved."}</p>}
       {!canEdit && <p className="rounded bg-ochre-soft p-3 text-sm">You can view these settings. Ask a RECAP editor to change them.</p>}
