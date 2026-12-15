@@ -15,9 +15,7 @@ hosted build). Supporting clips go silent, so no stand-in sound with real voices
 5. `cut.ts <key>`: waits for the checks and queues the first cut on the hosted worker.
 6. After a frame check: `cut.ts <key> release` puts the story back on the overview.
 
-Background stills (`bg/`), all people-free, with faces or figures blurred where any remained:
-factory from Cinematic BANGLADESH (CC BY 3.0, Nishaan Ahmed), the SpoSo-Building roof (CC BY-SA 4.0, -stk,
-Germany) and Face Mask B-roll (CC BY 3.0, Sam Houston State University, USA); bakery from Hà Nội và Tp. Hồ
-Chí Minh nhìn từ trên cao (CC BY 3.0, 1.61 Media, cropped clear of its watermark); installers from the
-Dornbirn module cleaning clips (CC BY-SA 4.0, Asurnipal, Austria), Experience Hanoi (CC BY 3.0, J W) and
-Inside the White House: Solar Panels (public domain; panels only).
+Background stills (`bg/`) are people-free frames, with any remaining small figures blurred, taken from the
+stories' own stand-in clips. Those clips, their authors and licences (CC0, public domain, CC BY 3.0 and
+CC BY-SA 4.0) are listed in docs/DEMO-FOOTAGE.md on the hosted build; credit them alongside the films.
+The bakery stills are cropped clear of the source's watermark.
