@@ -4,6 +4,7 @@
  * media and the existing transcript; nothing is re-uploaded or re-transcribed.
  * The new version gets its own approvals (earlier approvals do not carry over).
  */
+import { objectStore } from "@studio/core/storage";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -48,8 +49,7 @@ export async function reviseJob(sb: SupabaseClient, cfg: WorkerConfig, job: { id
   const files: Record<string, string> = {};
   const up = async (local: string, name: string) => {
     const key = `${story.association_id}/${story.id}/renders/${job.id}/${name}`;
-    const { error } = await sb.storage.from("media").upload(key, await readFile(local), { upsert: true, contentType: local.endsWith(".mp4") ? "video/mp4" : local.endsWith(".json") ? "application/json" : "text/plain" });
-    if (error) throw new Error(`upload ${key}: ${error.message}`);
+    await objectStore(sb).put(key, await readFile(local), local.endsWith(".mp4") ? "video/mp4" : local.endsWith(".json") ? "application/json" : "text/plain");
     return key;
   };
   const renders = [];
@@ -77,8 +77,8 @@ export async function reviseJob(sb: SupabaseClient, cfg: WorkerConfig, job: { id
     const b = await produceBranded({ edl: landscape.edl, ffmpegFilm: landscape.video, mediaRoot: root, outDir: join(outDir, "branded"), fields: { title: story.title } }).catch(() => null);
     if (b) {
       const key = `${story.association_id}/${story.id}/renders/${job.id}/thumbnail.png`;
-      const { error: tErr } = await sb.storage.from("media").upload(key, await readFile(b.thumbnail.path), { upsert: true, contentType: "image/png" });
-      if (!tErr) files["thumbnail.png"] = key;
+      const ok = await objectStore(sb).put(key, await readFile(b.thumbnail.path), "image/png").then(() => true, () => false);
+      if (ok) files["thumbnail.png"] = key;
     }
   }
   if (!files["thumbnail.png"] && rep.files["thumbnail.png"]) files["thumbnail.png"] = rep.files["thumbnail.png"];

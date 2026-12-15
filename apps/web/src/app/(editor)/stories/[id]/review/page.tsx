@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { store } from "@/lib/storage";
 import { notFound, redirect } from "next/navigation";
 import { loadReviewState, recordDecision, resolveVerification, stagesFor, type Stage } from "@studio/core";
 import { applyRevision, type EditorialPlan, type RevisionOp } from "@studio/engine";
@@ -155,8 +156,8 @@ async function saveImpact(form: FormData) {
 
 async function loadPlan(path: string | undefined): Promise<EditorialPlan | null> {
   if (!path) return null;
-  const { data } = await adminClient().storage.from("media").download(path);
-  return data ? (JSON.parse(await data.text()) as EditorialPlan) : null;
+  const data = await store().get(path).catch(() => null);
+  return data ? (JSON.parse(new TextDecoder().decode(data)) as EditorialPlan) : null;
 }
 
 /** Turn the revision form into typed changes, check them, then queue the render. */
@@ -288,9 +289,9 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
   // Where each excerpt starts in the film, so a sentence in the transcript can jump the player there.
   const filmAt = new Map<string, number>();
   if (files["edl.json"]) {
-    const { data: edlBlob } = await adminClient().storage.from("media").download(files["edl.json"]);
+    const edlBlob = await store().get(files["edl.json"]).catch(() => null);
     if (edlBlob) {
-      const edl = JSON.parse(await edlBlob.text()) as { tracks?: { dialogue?: Array<{ id: string; timelineStart: number }> } };
+      const edl = JSON.parse(new TextDecoder().decode(edlBlob)) as { tracks?: { dialogue?: Array<{ id: string; timelineStart: number }> } };
       for (const d of edl.tracks?.dialogue ?? []) filmAt.set(d.id.replace(/^dl-/, ""), d.timelineStart);
     }
   }

@@ -147,6 +147,21 @@ The worker is a long-running poller, so it needs an always-on container, not a s
 
 Fly.io works the same way with `fly launch --dockerfile apps/worker/Dockerfile --no-public-ips` and `fly secrets set` for the keys.
 
+## Storage on Cloudflare R2
+
+Supabase Free refuses any file over 50 MB. With `STORAGE_DRIVER=r2`, footage, films and packages go to a private Cloudflare R2 bucket instead. Browsers only ever get short-lived signed links, made on the server. Phone uploads go straight from the phone to R2 in 8 MB parts, so a dropped connection resumes. Files saved before the switch still open from Supabase. The database stays on Supabase.
+
+1. Bucket: `story-studio-media` (private; leave public access off).
+2. Cloudflare dashboard > R2 > Manage API tokens > Create API token: permission "Object Read & Write", apply to the `story-studio-media` bucket only. Keep the Access Key ID and Secret Access Key, and note the Account ID shown on the R2 overview page. The secret is shown once; don't paste it anywhere but steps 4 and 5.
+3. Bucket > Settings > CORS policy, so phones can send parts straight to R2 (use your site's address):
+   ```json
+   [{ "AllowedOrigins": ["https://story-studio-khaki.vercel.app"], "AllowedMethods": ["PUT", "GET", "HEAD"], "AllowedHeaders": ["content-type"], "ExposeHeaders": ["ETag"], "MaxAgeSeconds": 3600 }]
+   ```
+4. Vercel > Settings > Environment Variables (Production): `STORAGE_DRIVER=r2`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (mark it Sensitive), `R2_BUCKET=story-studio-media`. Raise `MAX_UPLOAD_BYTES`, for example `2147483648` (2 GB). Redeploy.
+5. Railway worker > Variables: the same five `STORAGE_DRIVER`/`R2_*` values. Redeploy.
+
+`npx tsx scripts/studio/e2e-r2.ts` checks the whole path against a local S3 stand-in (see its header).
+
 ## Open demo (no sign-in)
 
 With `OPEN_DEMO=1` the site opens on "RECAP team or a member organisation" and every visitor is signed in, on the server, as one shared demo account. Visitors can make stories, send filming links, upload and review, but only inside the demo organisations.

@@ -1,3 +1,4 @@
+import { objectStore } from "@studio/core/storage";
 import { createWriteStream } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -46,9 +47,10 @@ export async function fetchObject(sb: SupabaseClient, cfg: WorkerConfig, path: s
     /* not cached */
   }
   await mkdir(join(dest, ".."), { recursive: true });
-  const { data, error } = await sb.storage.from("media").createSignedUrl(path, 600);
-  if (error || !data) throw new Error(`could not sign ${path}: ${error?.message}`);
-  const res = await fetch(data.signedUrl);
+  // Streamed through a short-lived signed URL, so a large original never sits in memory.
+  const url = (await objectStore(sb).signedUrls([path], 600))[path];
+  if (!url) throw new Error(`could not sign ${path}`);
+  const res = await fetch(url);
   if (!res.ok || !res.body) throw new Error(`download failed for ${path} (${res.status})`);
   await pipeline(Readable.fromWeb(res.body as never), createWriteStream(dest));
   return dest;
@@ -161,8 +163,7 @@ export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { 
     // Name each stored file by its role: several renders share the same local file name.
     const up = async (local: string, name: string) => {
       const key = `${story.association_id}/${story.id}/renders/${job.id}/${name}`;
-      const { error } = await sb.storage.from("media").upload(key, await readFile(local), { upsert: true, contentType: local.endsWith(".mp4") ? "video/mp4" : local.endsWith(".png") ? "image/png" : local.endsWith(".json") ? "application/json" : "text/plain" });
-      if (error) throw new Error(`upload ${key}: ${error.message}`);
+      await objectStore(sb).put(key, await readFile(local), local.endsWith(".mp4") ? "video/mp4" : local.endsWith(".png") ? "image/png" : local.endsWith(".json") ? "application/json" : "text/plain");
       return key;
     };
     for (const rr of report.renders) {
@@ -319,8 +320,7 @@ export async function packageJob(sb: SupabaseClient, cfg: WorkerConfig, job: { i
   const zipPath = join(dir, `story-package-v${render.version}.zip`);
   await promisify(execFile)("zip", ["-q", "-r", "-X", zipPath, "story-package"], { cwd: dir });
   const key = `${story.association_id}/${story.id}/packages/${render.id}/${basename(zipPath)}`;
-  const { error } = await sb.storage.from("media").upload(key, await readFile(zipPath), { upsert: true, contentType: "application/zip" });
-  if (error) throw new Error(`upload ${key}: ${error.message}`);
+  await objectStore(sb).put(key, await readFile(zipPath), "application/zip");
   await sb.from("packages").insert({ story_id: story.id, render_id: render.id, storage_path: key, manifest: record });
   await sb.from("stories").update({ status: "packaged", next_action: "Download the publication package", updated_at: new Date().toISOString() }).eq("id", story.id);
   return { package: key, files: [...included, "story.md", "written-story.md", "social-copy.md", "approval-record.json"] };

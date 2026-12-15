@@ -9,9 +9,15 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@studio/engine": "0.1.0",
-    "zod": "^4.6.7",
     "@anthropic-ai/sdk": "^1.20.0",
-    "@supabase/supabase-js": "^2.120.0"
+    "@aws-sdk/client-s3": "^3.1190.0",
+    "@aws-sdk/s3-request-presigner": "^3.1190.0",
+    "@studio/engine": "0.1.0",
+    "@supabase/supabase-js": "^2.120.0",
+    "zod": "^4.6.7"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./storage": "./src/storage.ts"
   }
 }

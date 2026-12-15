@@ -1,4 +1,5 @@
 import { refuseInOpenDemo } from "@/lib/open-demo";
+import { store } from "@/lib/storage";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { canvaStatus } from "@studio/core";
@@ -60,7 +61,7 @@ async function saveBrand(form: FormData) {
     const isPng = bytes.length > 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
     if (!isPng || bytes.length > LOGO_MAX) redirect(`/settings/associations/${id}?error=logo`);
     logoPath = `${id}/brand/logo-v${version}.png`;
-    const { error: up } = await adminClient().storage.from("media").upload(logoPath, bytes, { contentType: "image/png", upsert: true });
+    const up = await store().put(logoPath, bytes, "image/png").then(() => null, (e: unknown) => e);
     if (up) redirect(`/settings/associations/${id}?error=logo`);
   }
   if (form.get("removeLogo") === "on") logoPath = undefined;

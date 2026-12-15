@@ -3,6 +3,8 @@ import { resolveLink } from "@/lib/contributor";
 import { env, fmtBytes } from "@/lib/env";
 import { fail, json } from "@/lib/http";
 import { adminClient } from "@/lib/supabase/admin";
+import { store } from "@/lib/storage";
+import { PART_SIZE, isMultipart } from "@studio/core/storage";
 
 const Body = z.object({
   name: z.string().min(1).max(200),
@@ -51,7 +53,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
     const { data: rs } = await sb.from("shot_requirements").select("shot_type").in("id", b.requirementIds);
     if ((rs ?? []).some((r) => r.shot_type.includes("interview"))) await sb.from("media").update({ role: "interview" }).eq("id", m.id);
   }
+  const st = store();
+  if (isMultipart(st)) {
+    // R2: the phone sends the file in parts, each to its own short-lived signed URL (see ./[mediaId]/parts).
+    const uploadId = await st.start(objectName, b.mime).catch(() => null);
+    if (!uploadId) return fail("Could not prepare the upload. Please try again.", 500);
+    return json({ mediaId: m.id, upload: { kind: "parts", uploadId, partSize: PART_SIZE } }, 201);
+  }
   const signed = await sb.storage.from("media").createSignedUploadUrl(objectName);
   if (signed.error) return fail("Could not prepare the upload. Please try again.", 500);
-  return json({ mediaId: m.id, upload: { endpoint: `${env.supabaseUrl}/storage/v1/upload/resumable/sign`, signature: signed.data.token, bucket: "media", objectName, anonKey: env.supabaseAnonKey } }, 201);
+  return json({ mediaId: m.id, upload: { kind: "tus", endpoint: `${env.supabaseUrl}/storage/v1/upload/resumable/sign`, signature: signed.data.token, bucket: "media", objectName, anonKey: env.supabaseAnonKey } }, 201);
 }

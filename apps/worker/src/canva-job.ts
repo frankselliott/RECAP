@@ -6,6 +6,7 @@
  * "unavailable" and "blocked", so the review page can say plainly why there is
  * no Canva output. Nothing here can stop the FFmpeg path.
  */
+import { objectStore } from "@studio/core/storage";
 import { execFile } from "node:child_process";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -130,8 +131,7 @@ export async function canvaJob(sb: SupabaseClient, cfg: WorkerConfig, job: { id:
       const page = component.pages.find((p) => p.index === pageNo)!;
       for (const p of checkGuardZones(await decodeImage(local), page, component.size)) problems.push(`Page ${pageNo} (${page.role.split(":")[0]}): ${p.zone.note}.`);
       const keyPath = `${story.association_id}/${story.id}/canva/${outId}/page-${pageNo}.png`;
-      const { error } = await sb.storage.from("media").upload(keyPath, await readFile(local), { upsert: true, contentType: "image/png" });
-      if (error) throw new Error(`upload ${keyPath}: ${error.message}`);
+      await objectStore(sb).put(keyPath, await readFile(local), "image/png");
       previews[String(pageNo)] = keyPath;
     }
     const { error } = await sb.from("canva_outputs").insert({
