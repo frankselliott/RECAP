@@ -38,6 +38,6 @@ COPY apps/worker apps/worker
 # Work files (normalised media, renders) are a cache; originals stay in private storage.
 RUN useradd --create-home --uid 10001 worker && mkdir -p /work && chown worker /work
 USER worker
-ENV NODE_ENV=production WORKER_DIR=/work TRANSCRIPTION_PROVIDER=openai-whisper-1
+ENV NODE_ENV=production WORKER_DIR=/work TRANSCRIPTION_PROVIDER=openai-whisper-1 RENDER_LOG=1
 # Secrets (SUPABASE_SECRET_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, CANVA_*) come from the host's secret store at run time.
 CMD ["npx", "tsx", "apps/worker/src/index.ts"]

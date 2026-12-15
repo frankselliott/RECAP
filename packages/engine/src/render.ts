@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, statfs, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { buildAss, buildSrt } from "./ass.js";
 import { probe, type ProbeInfo } from "./probe.js";
@@ -71,6 +71,25 @@ export function videoBitrateCap(durationSec: number, env: Record<string, string 
   return Math.max(600, Math.min(8000, kbps));
 }
 
+/** Stop an FFmpeg step whose position hasn't moved for this long (it's stuck, not slow). */
+const STALL_MS = Number(process.env.RENDER_STALL_MS ?? 180_000);
+
+/**
+ * Refuse to start a render that would fill the disk: the clip-at-a-time render needs room for its
+ * intermediates (up to about 4 MB a second of film at 1080p) plus the finished film.
+ */
+async function checkDiskSpace(dir: string, edl: Edl) {
+  const needBytes = Math.round(edl.durationSec * 4 * 1024 * 1024) + 200 * 1024 * 1024;
+  const fs = await statfs(dir).catch(() => null);
+  if (!fs) return;
+  const free = Number(fs.bavail) * Number(fs.bsize);
+  if (process.env.RENDER_LOG) console.log(`[render] ${Math.round(free / 1024 ** 2)} MB free in ${dir}, need about ${Math.round(needBytes / 1024 ** 2)} MB`);
+  if (free < needBytes) throw new Error(`Not enough disk space to render: ${Math.round(free / 1024 ** 2)} MB free, about ${Math.round(needBytes / 1024 ** 2)} MB needed`);
+}
+
+/** Per-step limit: 20 minutes, or 15 s per second of film for long films. */
+const stepTimeout = (edl: Edl) => Math.max(20 * 60_000, Math.round(edl.durationSec * 15_000));
+
 export function ffmpegThreads(env: Record<string, string | undefined> = process.env) {
   const n = Math.max(1, Math.min(16, Math.floor(Number(env.FFMPEG_THREADS ?? 2)) || 2));
   return { decode: n, encode: n * 2, filter: n * 2 };
@@ -111,7 +130,7 @@ function clipFilters(edl: Edl, clip: VideoClip, idx: number, label: string): str
 }
 
 /**
- * Render one video clip on its own, near-lossless, for the segmented render. One decoder and one
+ * Render one video clip on its own, at high quality (superfast, CRF 16: about 2.5x smaller than near-lossless, so a long film doesn't fill the worker's disk), for the segmented render. One decoder and one
  * encoder at a time keeps a long film inside a small container.
  */
 export function buildSegmentArgs(edl: Edl, clip: VideoClip, opts: RenderOptions, out: string): string[] {
@@ -122,7 +141,7 @@ export function buildSegmentArgs(edl: Edl, clip: VideoClip, opts: RenderOptions,
   args.push(
     "-filter_complex", clipFilters(edl, clip, 0, "v").join(";"),
     "-map", "[v]", "-an",
-    "-c:v", "libx264", "-threads", String(threads.encode), "-preset", "ultrafast", "-crf", "12",
+    "-c:v", "libx264", "-threads", String(threads.encode), "-preset", "superfast", "-crf", "16",
     "-pix_fmt", "yuv420p", "-r", String(edl.output.fps),
     "-t", f3(clip.timelineEnd - clip.timelineStart),
     out,
@@ -272,12 +291,18 @@ export async function renderEdl(input: unknown, opts: RenderOptions): Promise<Re
   // Video clips first, one at a time, then one pass that adds sound, captions and the logo.
   let segmentList: string | undefined;
   if (opts.segmented !== false) {
+    await checkDiskSpace(opts.outDir, edl);
     const segDir = join(opts.outDir, `${base}.segments`);
     await mkdir(segDir, { recursive: true });
     const names: string[] = [];
     for (const [i, clip] of sortedVideo(edl).entries()) {
       const name = `${String(i).padStart(3, "0")}.mp4`;
-      await runOk(FFMPEG, buildSegmentArgs(edl, clip, opts, join(segDir, name)), { timeoutMs: opts.timeoutMs ?? 20 * 60_000 });
+      const t0 = Date.now();
+      const what = `clip ${i + 1} of ${edl.tracks.video.length} (${clip.assetId ?? "card"}, ${f3(clip.timelineEnd - clip.timelineStart)} s)`;
+      await runOk(FFMPEG, ["-progress", "pipe:1", "-nostats", ...buildSegmentArgs(edl, clip, opts, join(segDir, name))], { timeoutMs: opts.timeoutMs ?? stepTimeout(edl), stallMs: STALL_MS }).catch((e: Error) => {
+        throw new Error(`${base} ${what}: ${e.message}`);
+      });
+      if (process.env.RENDER_LOG) console.log(`[render] ${base} ${what} ${Date.now() - t0} ms`);
       names.push(name);
     }
     await writeFile(join(segDir, "list.txt"), names.map((n) => `file '${n}'`).join("\n") + "\n", "utf8");
@@ -285,7 +310,11 @@ export async function renderEdl(input: unknown, opts: RenderOptions): Promise<Re
   }
   const args = buildFfmpegArgs(edl, opts, { ass: assName, out: `${videoName}.part.mp4`, fontsDir: fontsRel, segmentList });
   // Run inside outDir so the subtitle filter only ever sees simple relative names.
-  await runOk(FFMPEG, args, { cwd: opts.outDir, timeoutMs: opts.timeoutMs ?? 20 * 60_000 });
+  const t1 = Date.now();
+  await runOk(FFMPEG, ["-progress", "pipe:1", "-nostats", ...args], { cwd: opts.outDir, timeoutMs: opts.timeoutMs ?? stepTimeout(edl), stallMs: STALL_MS }).catch((e: Error) => {
+    throw new Error(`${base} final pass (sound, captions, logo): ${e.message}`);
+  });
+  if (process.env.RENDER_LOG) console.log(`[render] ${base} final pass ${Date.now() - t1} ms`);
   const videoPath = join(opts.outDir, videoName);
   await rename(`${videoPath}.part.mp4`, videoPath);
   if (segmentList) await rm(join(opts.outDir, `${base}.segments`), { recursive: true, force: true });

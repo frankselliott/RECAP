@@ -108,3 +108,12 @@ describe("film size cap on R2", () => {
     expect(((videoBitrateCap(93, { STORAGE_DRIVER: "r2" }) + 160) * 1000 * 93) / 8).toBeLessThan(80 * 1024 * 1024);
   });
 });
+
+describe("stalled process watchdog", () => {
+  it("stops a process whose progress hasn't moved, long before its timeout", async () => {
+    const { run } = await import("../src/proc.js");
+    const t = Date.now();
+    await expect(run("sleep", ["60"], { timeoutMs: 60_000, stallMs: 2_000 })).rejects.toThrow(/made no progress for 2 s/);
+    expect(Date.now() - t).toBeLessThan(15_000);
+  }, 20_000);
+});
