@@ -15,6 +15,8 @@ const Flow = z.object({
   outputs: z.array(z.enum(OUTPUTS)).min(1).max(4),
   idea: z.string().min(1),
   products: z.array(z.string()).max(6),
+  // Written-in things to feature that aren't in the organisation's profile.
+  custom: z.array(z.string().trim().min(2).max(80)).max(3).default([]),
   interviewLanguage: z.string().regex(/^[a-z]{2,3}$/),
   capture: z.enum(["guided-phone", "film-crew", "existing-material"]),
   answers: z.object({
@@ -48,7 +50,16 @@ export async function createFromFlow(form: FormData) {
   const f = flow.data;
   const org = findOrganisation(f.organisation);
   if (!org) redirect("/stories/new?error=" + encodeURIComponent("That organisation isn't in Story Studio yet."));
-  const products = org.products.filter((p) => f.products.includes(p.id));
+  const listed = org.products.filter((p) => f.products.includes(p.id));
+  // A written-in item gets generic shots that name it, so the brief still asks for it by name.
+  const written = f.custom.map((name) => ({
+    name,
+    shots: [
+      { shotType: "detail" as const, whatToFilm: `${name}: a close, steady shot that shows clearly what it is.`, why: `So viewers can see ${name} while the speaker talks about it.` },
+      { shotType: "activity" as const, whatToFilm: `${name} in use, or people working with it.`, why: `Shows ${name} doing its job, not just sitting there.` },
+    ],
+  }));
+  const products = [...listed, ...written].slice(0, 6);
   const idea = STORY_IDEAS.find((x) => x.id === f.idea);
   if (!idea) redirect("/stories/new?error=" + encodeURIComponent("Pick the kind of story."));
   const interviewLanguage = [org.language.code, "en"].includes(f.interviewLanguage) ? f.interviewLanguage : org.language.code;
