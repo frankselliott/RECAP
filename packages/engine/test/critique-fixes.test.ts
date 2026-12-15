@@ -89,3 +89,14 @@ describe("opening graphics", () => {
     expect(parseOpening("", 12)).toBeNull();
   });
 });
+
+describe("film size cap", () => {
+  it("keeps a 93 s film's video bitrate low enough for a 22 MB file", async () => {
+    const { videoBitrateCap } = await import("../src/render.js");
+    const k = videoBitrateCap(93, {});
+    expect(((k + 160) * 1000 * 93) / 8).toBeLessThan(22 * 1024 * 1024);
+    expect(videoBitrateCap(5, {})).toBe(8000);
+    expect(videoBitrateCap(3000, {})).toBe(600);
+    expect(videoBitrateCap(60, { RENDER_MAX_BYTES: String(100 * 1024 * 1024) })).toBe(8000);
+  });
+});
