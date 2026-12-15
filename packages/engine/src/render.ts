@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, rename, rm, statfs, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { buildAss, buildSrt } from "./ass.js";
-import { probe, type ProbeInfo } from "./probe.js";
+import { pictureEndSec, probe, type ProbeInfo } from "./probe.js";
 import { FFMPEG, runOk } from "./proc.js";
 import type { Edl } from "./schema.js";
 import { validateEdl } from "./validate.js";
@@ -414,9 +414,11 @@ async function probePictureEnds(edl: Edl, opts: RenderOptions): Promise<Record<s
   const out: Record<string, number> = {};
   for (const a of edl.assets) {
     if (!used.has(a.id) || a.kind === "still" || a.kind === "graphic") continue;
-    const info = await probe(safePath(opts.mediaRoot, a.path)).catch(() => null);
-    const end = info?.video?.durationSec;
-    if (end && end > 0) out[a.id] = end;
+    const path = safePath(opts.mediaRoot, a.path);
+    // Trust the packets over the declared duration, and the smaller of the two if both are known.
+    const [fromPackets, info] = await Promise.all([pictureEndSec(path).catch(() => undefined), probe(path).catch(() => null)]);
+    const ends = [fromPackets, info?.video?.durationSec].filter((n): n is number => !!n && n > 0);
+    if (ends.length) out[a.id] = Math.min(...ends);
   }
   return out;
 }
@@ -443,11 +445,14 @@ export async function renderEdl(input: unknown, opts: RenderOptions): Promise<Re
   // Video clips first, one at a time, then the sound in small steps, then one pass that joins them and adds captions and the logo.
   let segmentList: string | undefined;
   let soundFile: string | undefined;
+  // Each clip's picture length against its slot, for the error message if the joined film comes out short.
+  const segReport: string[] = [];
   if (opts.segmented !== false) {
     await checkDiskSpace(opts.outDir, edl);
     const segDir = join(opts.outDir, `${base}.segments`);
     await mkdir(segDir, { recursive: true });
     const names: string[] = [];
+    segReport.length = 0;
     for (const [i, clip] of sortedVideo(edl).entries()) {
       const name = `${String(i).padStart(3, "0")}.mp4`;
       const t0 = Date.now();
@@ -457,8 +462,8 @@ export async function renderEdl(input: unknown, opts: RenderOptions): Promise<Re
       });
       if (process.env.RENDER_LOG) console.log(`[render] ${base} ${what} ${Date.now() - t0} ms`);
       // A clip with no picture would silently shorten the film; stop here and name it instead.
-      const seg = await probe(join(segDir, name)).catch(() => null);
-      const segLen = seg?.video?.durationSec ?? (seg?.video ? seg.durationSec : 0);
+      const segLen = (await pictureEndSec(join(segDir, name)).catch(() => undefined)) ?? 0;
+      segReport.push(`${i + 1}:${clip.assetId ?? "card"}@${f3(clip.sourceIn)} ${f3(segLen)}/${f3(clip.timelineEnd - clip.timelineStart)}`);
       if (segLen < clip.timelineEnd - clip.timelineStart - 0.2) {
         throw new Error(`${base} ${what}: only ${f3(segLen)} s of picture came out. Not saved.`);
       }
@@ -479,9 +484,9 @@ export async function renderEdl(input: unknown, opts: RenderOptions): Promise<Re
   await rename(`${videoPath}.part.mp4`, videoPath);
   if (segmentList) await rm(join(opts.outDir, `${base}.segments`), { recursive: true, force: true });
   const info = await probe(videoPath);
-  const pictureEnds = info.video?.durationSec;
+  const pictureEnds = (await pictureEndSec(videoPath).catch(() => undefined)) ?? info.video?.durationSec;
   if (pictureEnds !== undefined && pictureEnds < edl.durationSec - 0.5) {
-    throw new Error(`${base}: the picture ends at ${f3(pictureEnds)} s but the film runs ${f3(edl.durationSec)} s. Not saved, so nobody reviews a film that goes dark before the sound ends.`);
+    throw new Error(`${base}: the picture ends at ${f3(pictureEnds)} s but the film runs ${f3(edl.durationSec)} s. Not saved, so nobody reviews a film that goes dark before the sound ends.${segReport.length ? ` Clips (picture/slot): ${segReport.join(", ")}.` : ""}`);
   }
   const elapsedMs = Date.now() - started;
   const manifestPath = join(opts.outDir, `${base}.manifest.json`);

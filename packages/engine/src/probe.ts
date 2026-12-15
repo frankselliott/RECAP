@@ -92,3 +92,25 @@ export async function probe(path: string): Promise<ProbeInfo> {
   }
   return info;
 }
+
+/**
+ * Where a file's picture really ends: the end of its last video packet. A stream's declared duration
+ * can overstate it (one stand-in interview claimed 86.4 s of picture but its frames stopped at 78.3 s),
+ * and seeking into that missing stretch gives FFmpeg nothing to show. Reads packet headers only, no decoding.
+ */
+export async function pictureEndSec(path: string): Promise<number | undefined> {
+  const r = await runOk(
+    FFPROBE,
+    ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", "--", path],
+    { timeoutMs: 120_000 },
+  );
+  let end = 0;
+  let frames = 0;
+  for (const line of r.stdout.split("\n")) {
+    const [pts = NaN, dur = NaN] = line.split(",").map(Number);
+    if (!Number.isFinite(pts)) continue;
+    frames++;
+    end = Math.max(end, pts + (Number.isFinite(dur) ? dur : 0));
+  }
+  return frames ? end : undefined;
+}
