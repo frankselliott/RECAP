@@ -166,7 +166,9 @@ export class TemplateBriefGenerator implements BriefGenerator {
     ];
     // Products picked in the new-story flow replace the generic equipment shots with named ones.
     if (req.products?.length) {
-      const named = req.products.flatMap((p) => p.shots.map((sh) => ({ ...sh, product: p.name })));
+      // Take each product's first shot before anyone's second, so a product late in the list (or written in) still gets named.
+      const named: Array<(typeof req.products)[number]["shots"][number] & { product: string }> = [];
+      for (let round = 0; round < 4; round++) for (const p of req.products) if (p.shots[round]) named.push({ ...p.shots[round]!, product: p.name });
       const keep = shots.filter((sh) => !["s4", "s5"].includes(sh.id));
       shots.length = 0;
       shots.push(...keep);

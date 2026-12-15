@@ -93,13 +93,20 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
   const [outputs, setOutputs] = useState<string[]>(["video"]);
   const [idea, setIdea] = useState<string | null>(null);
   const [products, setProducts] = useState<string[]>([]);
+  // Things to feature that aren't in the profile, written in by the person making the story.
+  const [custom, setCustom] = useState<string[]>([]);
+  const [customDraft, setCustomDraft] = useState("");
   const [capture, setCapture] = useState<Capture | null>(null);
   const [lang, setLang] = useState<string>("");
   const [q, setQ] = useState(0);
   const [answers, setAnswers] = useState<Answers | null>(null);
   const [touched, setTouched] = useState<Set<QKey>>(new Set());
   const org = orgs.find((o) => o.key === orgKey) ?? null;
-  const picked = org ? org.products.filter((p) => products.includes(p.id)) : [];
+  const listed = org ? org.products.filter((p) => products.includes(p.id)) : [];
+  // Text typed but not yet added still counts, so nobody loses it by moving on without pressing Add.
+  const draft = customDraft.trim();
+  const customAll = draft.length >= 2 && custom.length < 3 && !custom.includes(draft) ? [...custom, draft] : custom;
+  const picked = [...listed, ...customAll.map((name) => ({ id: `custom:${name}`, name, placeGuess: undefined as string | undefined }))];
   const ideaObj = ideas.find((x) => x.id === idea) ?? null;
   const member = role === "member";
 
@@ -145,7 +152,7 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
   const ready = missing.length === 0;
   const payload =
     org && a && capture && role && idea
-      ? JSON.stringify({ idempotencyKey, role, headline: headline.trim() || undefined, organisation: org.key, outputs, idea, products, capture, interviewLanguage: lang || org.language.code, answers: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v.trim() || undefined])) })
+      ? JSON.stringify({ idempotencyKey, role, headline: headline.trim() || undefined, organisation: org.key, outputs, idea, products, custom: customAll, capture, interviewLanguage: lang || org.language.code, answers: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v.trim() || undefined])) })
       : "";
   const langLabel = org ? (lang === "en" ? "English" : `${org.language.name} (${org.language.local})`) : "";
   const outNames = outputOpts.filter((o) => outputs.includes(o.id)).map((o) => o.name);
@@ -273,6 +280,45 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
                       );
                     })}
                   </ul>
+                  <div className="mt-3">
+                    <label htmlFor="custom-feature" className="text-sm font-semibold">Something else? <span className="font-normal text-ink-soft">Write it in: a product, a site, a programme.</span></label>
+                    <div className="mt-1 flex gap-2">
+                      <input
+                        id="custom-feature"
+                        data-testid="custom-feature"
+                        value={customDraft}
+                        maxLength={80}
+                        placeholder="e.g. the new installer training centre"
+                        onChange={(e) => setCustomDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            const v = customDraft.trim();
+                            if (v.length >= 2 && custom.length < 3 && !custom.includes(v)) { setCustom((c) => [...c, v]); setCustomDraft(""); reset(); }
+                          }
+                        }}
+                        className="min-w-0 flex-1 border-0 border-b-2 border-line bg-transparent px-0 py-2 text-sm focus:border-green-700 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        data-testid="custom-feature-add"
+                        disabled={customDraft.trim().length < 2 || custom.length >= 3}
+                        onClick={() => { const v = customDraft.trim(); if (!custom.includes(v)) { setCustom((c) => [...c, v]); reset(); } setCustomDraft(""); }}
+                        className="rounded-full border-2 border-ink px-4 py-1.5 text-sm font-semibold disabled:opacity-40"
+                      >Add</button>
+                    </div>
+                    {custom.length > 0 && (
+                      <ul className="mt-2 flex flex-wrap gap-2" data-testid="custom-list">
+                        {custom.map((c) => (
+                          <li key={c} className="inline-flex items-center gap-2 border border-green-500 px-3 py-1 text-sm">
+                            {c}
+                            <button type="button" aria-label={`Remove ${c}`} onClick={() => { setCustom((x) => x.filter((y) => y !== c)); reset(); }} className="text-ink-soft hover:text-ink">×</button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <p className="mt-1 text-xs text-ink-soft">Up to three. Each one adds a shot of it to the brief.</p>
+                  </div>
                 </fieldset>
               </div>
             )}
