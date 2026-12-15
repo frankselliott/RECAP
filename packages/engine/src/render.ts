@@ -115,7 +115,10 @@ function clipFilters(edl: Edl, clip: VideoClip, idx: number, label: string): str
   const { width: W, height: H, fps } = edl.output;
   const len = clip.timelineEnd - clip.timelineStart;
   if (!clip.assetId) return [`color=c=${hex(edl.brand.colours.background)}:s=${W}x${H}:r=${fps}:d=${f3(len)},setsar=1,format=yuv420p[${label}]`];
-  const norm = `fps=${fps},setsar=1,format=yuv420p,trim=duration=${f3(len)},setpts=PTS-STARTPTS`;
+  // tpad holds the last frame if a clip's picture runs out before its slot ends (a phone file whose
+  // sound runs on longer than its picture, say), so every clip is exactly as long as the timeline says
+  // and the picture never ends before the sound.
+  const norm = `fps=${fps},setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=${f3(len)},trim=duration=${f3(len)},setpts=PTS-STARTPTS`;
   if (clip.framing === "fill") {
     const x = `(iw-${W})*${clip.focusX}`;
     const y = `(ih-${H})*${clip.focusY}`;
@@ -308,7 +311,7 @@ export function buildFfmpegArgs(edl: Edl, opts: RenderOptions, files: { ass: str
   if (files.segmentList) {
     // Clips were rendered one at a time beforehand (renderEdl does this): one decoder here, not one per clip.
     const idx = addInput(["-f", "concat", "-safe", "0", "-i", files.segmentList]);
-    filters.push(`[${idx}:v]fps=${fps},setsar=1,format=yuv420p,setpts=PTS-STARTPTS[vcat]`);
+    filters.push(`[${idx}:v]fps=${fps},setsar=1,format=yuv420p,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${f3(D)},trim=duration=${f3(D)}[vcat]`);
   } else {
     const vLabels: string[] = [];
     video.forEach((clip, i) => {
@@ -437,6 +440,10 @@ export async function renderEdl(input: unknown, opts: RenderOptions): Promise<Re
   await rename(`${videoPath}.part.mp4`, videoPath);
   if (segmentList) await rm(join(opts.outDir, `${base}.segments`), { recursive: true, force: true });
   const info = await probe(videoPath);
+  const pictureEnds = info.video?.durationSec;
+  if (pictureEnds !== undefined && pictureEnds < edl.durationSec - 0.5) {
+    throw new Error(`${base}: the picture ends at ${f3(pictureEnds)} s but the film runs ${f3(edl.durationSec)} s. Not saved, so nobody reviews a film that goes dark before the sound ends.`);
+  }
   const elapsedMs = Date.now() - started;
   const manifestPath = join(opts.outDir, `${base}.manifest.json`);
   await writeFile(

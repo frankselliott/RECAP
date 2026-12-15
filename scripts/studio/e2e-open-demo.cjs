@@ -16,6 +16,9 @@ const ok = (m) => { pass++; console.log("✓ " + m); };
   const p = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
 
   await p.goto(`${APP}/`);
+  assert.match(await p.locator("h1").innerText(), /From local footage to a finished story/);
+  await p.getByTestId("open-studio").click();
+  await p.waitForURL(`${APP}/start`);
   assert.ok(!p.url().includes("/sign-in"), "no sign-in on the way in");
   assert.match(await p.locator("h1").innerText(), /Who are you making this story as/);
   assert.ok(await p.getByTestId("start-recap").isVisible());
@@ -27,7 +30,7 @@ const ok = (m) => { pass++; console.log("✓ " + m); };
   ok("opens on RECAP team or member organisation, no sign-in, no sign out");
 
   await p.goto(`${APP}/sign-in`);
-  await p.waitForURL(`${APP}/`);
+  await p.waitForURL(`${APP}/start`);
   ok("the sign-in page sends visitors to the start");
 
   await p.getByTestId("start-member").click();
@@ -42,7 +45,7 @@ const ok = (m) => { pass++; console.log("✓ " + m); };
   ok("the demo account only sees the demo organisations");
 
   await p.goto(`${APP}/settings/canva`);
-  assert.equal(new URL(p.url()).pathname, "/");
+  assert.equal(new URL(p.url()).pathname, "/start");
   const r = await p.request.get(`${APP}/api/canva/connect`, { maxRedirects: 0 });
   assert.equal(r.status(), 403);
   ok("Canva settings and connect are closed");

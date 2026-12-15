@@ -197,6 +197,44 @@ async function reviseVersion(form: FormData) {
   back(storyId, "?revising=1");
 }
 
+/**
+ * "Replace the picture here": the editor pauses on something that must not be in the film and the
+ * next version shows other footage from the same story at that moment. The sound never changes.
+ * Footage laid over the interview is swapped for another clip; the interview picture itself is covered.
+ */
+async function replacePicture(form: FormData) {
+  "use server";
+  const storyId = String(form.get("storyId"));
+  const { user, actor } = await guard(storyId);
+  if (!actor.recapEditor) back(storyId, "?error=" + encodeURIComponent("Only a RECAP editor can change the film."));
+  const at = parseTime(form.get("at"));
+  if (at == null) back(storyId, "?error=" + encodeURIComponent("Pause the film on the moment first, then press Replace the picture here."));
+  const renderId = String(form.get("renderId"));
+  const { data: render } = await adminClient().from("renders").select("report").eq("id", renderId).eq("story_id", storyId).single();
+  const files = (render?.report as { files?: Record<string, string> })?.files ?? {};
+  const plan = await loadPlan(files["editorial-plan.json"]);
+  const edlBlob = files["edl.json"] ? await store().get(files["edl.json"]).catch(() => null) : null;
+  if (!plan || !edlBlob) back(storyId, "?error=" + encodeURIComponent("This version was made before pictures could be replaced. Make a revised version first."));
+  const edl = JSON.parse(new TextDecoder().decode(edlBlob!)) as { tracks: { video: Array<{ assetId?: string; sourceIn: number; timelineStart: number; timelineEnd: number; role: string }>; dialogue: Array<{ id: string; timelineStart: number }> } };
+  const shot = edl.tracks.video.find((c) => at! >= c.timelineStart && at! < c.timelineEnd);
+  let op: RevisionOp | undefined;
+  if (shot?.role === "b-roll") {
+    const b = plan!.broll?.find((x) => x.assetId === shot.assetId && Math.abs(x.sourceIn - shot.sourceIn) < 0.05);
+    if (b) op = { op: "swap-shot", brollId: b.id };
+  } else if (shot?.role === "a-roll") {
+    const line = [...edl.tracks.dialogue].filter((d) => d.timelineStart <= at! && d.id.startsWith("dl-")).sort((a, b) => b.timelineStart - a.timelineStart)[0];
+    if (line) op = { op: "cover-moment", excerptId: line.id.replace(/^dl-/, ""), offsetSec: Math.max(0, at! - line.timelineStart - 1), lengthSec: 3 };
+  }
+  if (!op) back(storyId, "?error=" + encodeURIComponent("There's no footage to replace at that moment (it's a title or the closing card)."));
+  const check = applyRevision(plan!, [op!]);
+  if (!check.ok) back(storyId, "?error=" + encodeURIComponent(check.errors.join(" ")));
+  const why = String(form.get("body") ?? "").trim().slice(0, 2000);
+  await adminClient().from("review_comments").insert({ story_id: storyId, render_id: renderId, at_sec: at, body: `Picture replaced${why ? `: ${why}` : ""}`, author_id: user.id, author_label: user.email ?? "Editor", resolved_at: new Date().toISOString() });
+  await adminClient().from("jobs").insert({ kind: "revise", story_id: storyId, dedupe_key: `revise:${renderId}:picture:${Date.now()}`, payload: { renderId, ops: [op], requestedBy: user.email ?? user.id } });
+  await adminClient().from("stories").update({ status: "first-cut-running", next_action: "Revised version being made" }).eq("id", storyId);
+  back(storyId, "?revising=1");
+}
+
 async function saveSpeaker(form: FormData) {
   "use server";
   const storyId = String(form.get("storyId"));
@@ -330,9 +368,9 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
         <p className="mt-2 font-mono text-xs text-ink-soft" data-testid="stats-line">{statsLine}</p>
         <p className={`mt-2 border-l-4 p-2 text-sm ${rep.planner?.planner === "anthropic" ? "border-green-500 bg-card" : "border-ochre bg-ochre-soft"}`} data-testid="cut-method">
           {rep.planner?.planner === "anthropic"
-            ? `Quotes chosen with AI (${rep.planner.model ?? "Claude"}) against the brief. Check them anyway.`
+            ? <span title={`Selected with ${rep.planner.model ?? "Claude"}`}>Story Studio chose these sentences to answer the brief. You decide what stays: read each one against the brief.</span>
             : rep.planner
-              ? "AI is off for this version: quotes were chosen by simple rules that can't judge relevance. Check every excerpt."
+              ? "For this version, sentences were chosen by simple rules that can't judge what matters. Read every one against the brief."
               : "Quotes chosen before this record was kept."}
           {rep.fit && <> {rep.fit.overridden ? "The interview didn't seem to match the brief; an editor confirmed it is the right file." : rep.fit.fits === "unknown" ? rep.fit.reason : rep.fit.fits === "partly" ? `Fit check: ${rep.fit.reason}` : ""}</>}
         </p>
@@ -345,7 +383,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-6">
           <section aria-label="Film" className="bg-night-950 p-0">
-            <ReviewPlayer films={films} poster={files["thumbnail.png"] ? urls[files["thumbnail.png"]] : undefined} action={addNote} hidden={{ storyId: id, renderId: render!.id }} durationSec={filmSec} markers={markers} />
+            <ReviewPlayer films={films} poster={files["thumbnail.png"] ? urls[files["thumbnail.png"]] : undefined} action={addNote} replaceAction={canEdit ? replacePicture : undefined} hidden={{ storyId: id, renderId: render!.id }} durationSec={filmSec} markers={markers} />
           </section>
           <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 
@@ -396,7 +434,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
                       </div>
                     </details>
                   )}
-                  {canEdit && <button className="rounded-full bg-night-900 px-3 py-1.5 text-white">Make revised version</button>}
+                  {canEdit && <button className="rounded-full bg-night-900 px-3 py-1.5 text-white">Make the next version</button>}
                 </form>
               )}
             </section>

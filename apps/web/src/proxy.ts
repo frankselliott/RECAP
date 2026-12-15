@@ -26,4 +26,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|c/|r/|demo|guide|api/contributor|api/health).*)"] };
+export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|c/|r/|demo|sample|how-it-works|guide|api/contributor|api/health).+)"] };

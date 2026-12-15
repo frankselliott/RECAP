@@ -14,6 +14,8 @@ export interface ProbeInfo {
     rotation: number;
     fps: number;
     pixFmt?: string;
+    /** Length of the picture alone. It can be shorter than the file when the sound runs on. */
+    durationSec?: number;
   };
   audio?: {
     codec: string;
@@ -33,6 +35,7 @@ interface RawStream {
   pix_fmt?: string;
   sample_rate?: string;
   channels?: number;
+  duration?: string;
   tags?: Record<string, string>;
   side_data_list?: Array<{ rotation?: number }>;
 }
@@ -77,6 +80,7 @@ export async function probe(path: string): Promise<ProbeInfo> {
       rotation,
       fps: parseRate(v.avg_frame_rate) || parseRate(v.r_frame_rate),
       pixFmt: v.pix_fmt,
+      ...(Number(v.duration) > 0 ? { durationSec: Number(v.duration) } : {}),
     };
   }
   if (a) {

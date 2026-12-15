@@ -74,7 +74,7 @@ ok("the editor confirms it's the right file and the cut is made, recorded as ove
 
 const review = `${APP}/stories/${S.storyId}/review`;
 await page.goto(review);
-assert.match(await page.getByTestId("cut-method").innerText(), /AI is off|chosen with AI/);
+assert.match(await page.getByTestId("cut-method").innerText(), /simple rules|Story Studio chose these sentences/);
 assert.match(await page.getByTestId("no-reviewer-warning").innerText(), /Nobody at No Reviewer Network/);
 while (await page.locator('aside input[name="name"]').count()) {
   await page.locator('aside input[name="name"]').first().fill("Placeholder Speaker");

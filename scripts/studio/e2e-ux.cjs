@@ -15,7 +15,7 @@ async function signIn(ctx) {
   await p.goto(APP + "/sign-in");
   await p.fill('input[name="email"]', "editor@example.test");
   await p.fill('input[name="password"]', "demo-password-change-me");
-  await Promise.all([p.waitForURL(APP + "/"), p.click('button:has-text("Sign in")')]);
+  await Promise.all([p.waitForURL(APP + "/start"), p.click('button:has-text("Sign in")')]);
   return p;
 }
 
@@ -122,15 +122,19 @@ async function signIn(ctx) {
 
   // B5: sign out.
   await Promise.all([pp.waitForURL(/sign-in/), signOut.click()]);
-  await pp.goto(APP + "/");
+  await pp.goto(APP + "/start");
   await pp.waitForURL(/sign-in/);
   ok("sign out ends the session");
 
   // C8: contributor screen at 400 × 628 shows the first shot card above the fold.
   const short = await b.newContext({ viewport: { width: 400, height: 628 } });
   const sp = await short.newPage();
-  await sp.goto(APP + "/demo/workflow/contributor");
+  await sp.goto(APP + "/sample/filming");
+  // The public try-out adds the site header and a one-line intro above the real contributor screen;
+  // a contributor's own link has neither, so measure from where the contributor screen starts.
+  const top = await sp.getByTestId("filming-intro").evaluate((e) => e.parentElement.getBoundingClientRect().bottom);
   const first = await sp.locator("article").first().boundingBox();
+  first.y -= top;
   assert.ok(first.y < 628 - 90, `first shot card starts at ${first.y}px`);
   ok(`contributor: first shot card starts at ${Math.round(first.y)}px on a 628px screen`);
 

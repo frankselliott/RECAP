@@ -12,7 +12,7 @@ const box = "border-t-2 border-ink pt-4";
 
 async function disconnect() {
   "use server";
-  if (env.openDemo) redirect("/");
+  if (env.openDemo) redirect("/start");
   const { user } = await requireUser();
   if (!(await actorFor(user)).recapEditor) redirect("/settings/canva?error=Only%20a%20RECAP%20editor%20can%20disconnect%20Canva.");
   await adminClient().from("canva_connections").delete().eq("id", "default");
@@ -30,7 +30,7 @@ const STATE_LABEL = { "not-configured": "Not set up", "not-connected": "Not conn
 
 export default async function CanvaSettings({ searchParams }: { searchParams: Promise<{ error?: string; connected?: string; disconnected?: string }> }) {
   const { user } = await requireUser();
-  if (!(await actorFor(user)).recapEditor || env.openDemo) redirect("/");
+  if (!(await actorFor(user)).recapEditor || env.openDemo) redirect("/start");
   const q = await searchParams;
   const status = await canvaStatus(adminClient(), canvaServerEnv());
   const registry = await loadCanvaRegistry();

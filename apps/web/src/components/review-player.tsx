@@ -7,7 +7,7 @@ import { useEffect, useRef } from "react";
  */
 export interface Marker { at: number; kind: "cut" | "note"; label: string }
 
-export function ReviewPlayer({ films, poster, action, hidden, durationSec = 0, markers = [] }: { films: Array<{ label: string; url: string }>; poster?: string; action: (f: FormData) => void | Promise<void>; hidden: Record<string, string>; durationSec?: number; markers?: Marker[] }) {
+export function ReviewPlayer({ films, poster, action, replaceAction, hidden, durationSec = 0, markers = [] }: { films: Array<{ label: string; url: string }>; poster?: string; action: (f: FormData) => void | Promise<void>; /** Editors only: make a version with other footage at the paused moment. */ replaceAction?: (f: FormData) => void | Promise<void>; hidden: Record<string, string>; durationSec?: number; markers?: Marker[] }) {
   const video = useRef<HTMLVideoElement>(null);
   const at = useRef<HTMLInputElement>(null);
   const seek = (s: number) => {
@@ -15,6 +15,9 @@ export function ReviewPlayer({ films, poster, action, hidden, durationSec = 0, m
       video.current.currentTime = s;
       void video.current.play();
     }
+  };
+  const stamp = () => {
+    if (at.current && video.current) at.current.value = `${Math.floor(video.current.currentTime / 60)}:${String(Math.floor(video.current.currentTime % 60)).padStart(2, "0")}`;
   };
   useEffect(() => {
     (window as unknown as { __reviewSeek?: (s: number) => void }).__reviewSeek = seek;
@@ -45,14 +48,18 @@ export function ReviewPlayer({ films, poster, action, hidden, durationSec = 0, m
           Other versions: {films.slice(1).map((f) => <a key={f.label} href={f.url} className="mr-3 font-mono underline" target="_blank" rel="noreferrer">{f.label}</a>)}
         </p>
       )}
-      <form action={action} className="grid gap-2 bg-card p-3 sm:grid-cols-[150px_1fr_auto]">
+      <form action={action} className={`grid gap-2 bg-card p-3 ${replaceAction ? "sm:grid-cols-[150px_1fr_auto_auto]" : "sm:grid-cols-[150px_1fr_auto]"}`}>
         {Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
         <div className="flex gap-1">
           <input ref={at} name="at" placeholder="0:00" aria-label="Time in the film" className="w-20 rounded border border-line px-2 py-1 font-mono text-sm" />
-          <button type="button" onClick={() => at.current && video.current && (at.current.value = `${Math.floor(video.current.currentTime / 60)}:${String(Math.floor(video.current.currentTime % 60)).padStart(2, "0")}`)} className="min-h-11 min-w-11 rounded border border-line px-2 text-sm" title="Use current time" aria-label="Use the current time">⏱</button>
+          <button type="button" onClick={stamp} className="min-h-11 min-w-11 rounded border border-line px-2 text-sm" title="Use current time" aria-label="Use the current time">⏱</button>
         </div>
         <input name="body" required maxLength={2000} placeholder="Note on this moment, e.g. 'trim the pause here'" className="rounded border border-line px-2 py-1 text-sm" />
         <button className="rounded-full bg-night-900 px-3 py-1 text-sm text-white">Add note</button>
+        {replaceAction && (
+          // Pause on a shot that mustn't be in the film; the next version shows other footage from this story there.
+          <button formAction={replaceAction} formNoValidate onClick={() => { if (at.current && !at.current.value) stamp(); }} className="rounded-full border border-ink px-3 py-1 text-sm" data-testid="replace-picture" title="Pause on the moment first. The sound stays the same.">Replace the picture here</button>
+        )}
       </form>
     </div>
   );
