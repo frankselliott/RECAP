@@ -1,3 +1,4 @@
+import { refuseInOpenDemo } from "@/lib/open-demo";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { canvaStatus } from "@studio/core";
@@ -18,6 +19,7 @@ async function saveDetails(form: FormData) {
   "use server";
   const { sb, user } = await requireUser();
   const id = String(form.get("id"));
+  refuseInOpenDemo(`/settings/associations/${id}`, "open-demo");
   if (!(await actorFor(user)).recapEditor) redirect(`/settings/associations/${id}?error=permission`);
   const text = (k: string, max = 300) => String(form.get(k) ?? "").trim().slice(0, max) || null;
   const emails = String(form.get("reviewer_emails") ?? "").split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
@@ -38,6 +40,7 @@ async function saveBrand(form: FormData) {
   "use server";
   const { sb, user } = await requireUser();
   const id = String(form.get("id"));
+  refuseInOpenDemo(`/settings/associations/${id}`, "open-demo");
   if (!(await actorFor(user)).recapEditor) redirect(`/settings/associations/${id}?error=permission`);
   const { data: cur } = await sb.from("brand_profiles").select("profile, version").eq("association_id", id).order("version", { ascending: false }).limit(1).maybeSingle();
   const { data: assoc } = await sb.from("associations").select("name").eq("id", id).single();
@@ -82,6 +85,7 @@ async function saveBrand(form: FormData) {
 
 const MESSAGES: Record<string, string> = {
   permission: "Only RECAP editors can change association settings.",
+  "open-demo": "Settings can't be changed in the open demo.",
   emails: "One of the reviewer emails doesn't look like an email address.",
   currency: "Use a three-letter currency code, such as AUD.",
   name: "The association needs a name.",

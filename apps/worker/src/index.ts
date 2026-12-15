@@ -36,6 +36,21 @@ const cfg: WorkerConfig = { workDir: resolve(process.env.WORKER_DIR ?? ".worker"
 
 type Job = { id: string; kind: string; story_id: string; payload: Record<string, unknown>; attempts: number; max_attempts: number };
 
+/**
+ * Optional daily ceiling on the jobs that cost money (transcription, planning, rendering).
+ * Set WORKER_DAILY_CUT_CAP when the web app is open to the public; past it, jobs wait for the next UTC day.
+ */
+const dailyCap = Number(process.env.WORKER_DAILY_CUT_CAP ?? 0);
+const COSTLY = ["first-cut", "revise"];
+async function overDailyCap(kind: string): Promise<number | null> {
+  if (!dailyCap || !COSTLY.includes(kind)) return null;
+  const midnight = new Date();
+  midnight.setUTCHours(0, 0, 0, 0);
+  const { count } = await sb.from("jobs").select("id", { count: "exact", head: true }).in("kind", COSTLY).eq("status", "done").gte("updated_at", midnight.toISOString());
+  if ((count ?? 0) < dailyCap) return null;
+  return Math.ceil((midnight.getTime() + 86_400_000 - Date.now()) / 1000) + 60;
+}
+
 async function runOne(): Promise<boolean> {
   const { data, error } = await sb.rpc("claim_job", { worker: workerId, lock_seconds: 1800 });
   if (error) throw error;
@@ -45,6 +60,11 @@ async function runOne(): Promise<boolean> {
   const started = Date.now();
   console.log(`[worker] ${job.kind} ${job.id} attempt ${job.attempts}`);
   try {
+    const wait = await overDailyCap(job.kind);
+    if (wait !== null) {
+      if (job.kind === "first-cut") await sb.from("stories").update({ next_action: "Today's limit on first cuts is reached. This one starts after midnight UTC." }).eq("id", job.story_id);
+      throw new RetryLater(wait, `daily limit of ${dailyCap} first cuts and revisions reached`);
+    }
     const result =
       job.kind === "check-media"
         ? await checkMediaJob(sb, cfg, job.payload as { mediaId: string })

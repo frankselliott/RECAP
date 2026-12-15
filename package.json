@@ -18,6 +18,8 @@
     "start:hosted": "node --env-file=.env.hosted.local node_modules/next/dist/bin/next start apps/web",
     "worker:hosted": "node --env-file=.env.hosted.local --import tsx apps/worker/src/index.ts",
     "grant-editor:hosted": "node --env-file=.env.hosted.local --import tsx scripts/studio/grant-editor.ts",
-    "hosted": "node --env-file=.env.hosted.local --import tsx scripts/studio/hosted.ts"
+    "hosted": "node --env-file=.env.hosted.local --import tsx scripts/studio/hosted.ts",
+    "open-demo-account:hosted": "node --env-file=.env.hosted.local --import tsx scripts/studio/open-demo-account.ts",
+    "open-demo-account": "node --import tsx scripts/studio/open-demo-account.ts"
   }
 }

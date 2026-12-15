@@ -3,6 +3,7 @@ import { ConceptFooter, ConceptTag } from "@/components/concept";
 import { redirect } from "next/navigation";
 import { processingStatus } from "@/lib/processing";
 import { requireUser, userClient } from "@/lib/supabase/server";
+import { env } from "@/lib/env";
 
 async function signOut() {
   "use server";
@@ -23,14 +24,20 @@ export default async function EditorLayout({ children }: { children: React.React
             <ConceptTag />
           </div>
           <div className="ml-auto flex min-w-0 items-center gap-3 sm:order-last">
-            <span className="hidden max-w-[14rem] truncate text-night-300 sm:inline" title={user.email ?? undefined}>{user.email}</span>
-            <form action={signOut}>
-              <button className="rounded-full border border-white/40 px-3 py-1 text-white/80 hover:text-white" title={`Signed in as ${user.email}`}>Sign out</button>
-            </form>
+            {env.openDemo ? (
+              <span className="text-night-300" data-testid="open-demo-badge" title="No sign-in. Everyone shares one demo account.">Open demo</span>
+            ) : (
+              <>
+                <span className="hidden max-w-[14rem] truncate text-night-300 sm:inline" title={user.email ?? undefined}>{user.email}</span>
+                <form action={signOut}>
+                  <button className="rounded-full border border-white/40 px-3 py-1 text-white/80 hover:text-white" title={`Signed in as ${user.email}`}>Sign out</button>
+                </form>
+              </>
+            )}
           </div>
           <nav className="flex w-full gap-4 overflow-x-auto text-white/80 sm:w-auto">
             <Link href="/overview" className="hover:text-white">Overview</Link>
-            <Link href="/" className="hover:text-white">This week</Link>
+            <Link href="/week" className="hover:text-white">This week</Link>
             <Link href="/stories/new" className="hover:text-white">New story</Link>
             <Link href="/settings/associations" className="hover:text-white">Organisations</Link>
           </nav>

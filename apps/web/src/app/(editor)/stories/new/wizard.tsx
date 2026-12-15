@@ -86,9 +86,10 @@ const H1 = "text-3xl font-bold tracking-tight";
 const LEAD = "mt-2 max-w-[38rem] text-ink-soft";
 const choice = (on: boolean) => `border bg-card p-5 text-left ${on ? "border-green-500 outline outline-2 outline-green-500" : "border-line hover:border-ink"}`;
 
-export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempotencyKey, error }: { orgs: OrganisationProfile[]; ideas: Idea[]; outputs: OutputOpt[]; action: (f: FormData) => void | Promise<void>; idempotencyKey: string; error?: string }) {
-  const [step, setStep] = useState(0);
-  const [role, setRole] = useState<Role | null>(null);
+export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempotencyKey, error, startAs }: { orgs: OrganisationProfile[]; ideas: Idea[]; outputs: OutputOpt[]; action: (f: FormData) => void | Promise<void>; idempotencyKey: string; error?: string; startAs?: Role }) {
+  // Coming from the front door, the side is already chosen, so the flow opens on the organisation.
+  const [step, setStep] = useState(startAs ? 1 : 0);
+  const [role, setRole] = useState<Role | null>(startAs ?? null);
   const [orgKey, setOrgKey] = useState<string | null>(null);
   const [outputs, setOutputs] = useState<string[]>(["video"]);
   const [idea, setIdea] = useState<string | null>(null);

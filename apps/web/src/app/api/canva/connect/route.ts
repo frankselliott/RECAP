@@ -10,6 +10,7 @@ import { env } from "@/lib/env";
 
 /** Start Canva OAuth (PKCE). RECAP editors only. */
 export async function GET() {
+  if (env.openDemo) return NextResponse.json({ error: "Canva can\'t be connected from the open demo." }, { status: 403 });
   const { data } = await (await userClient()).auth.getUser();
   if (!data.user) return NextResponse.redirect(`${env.appUrl}/sign-in`);
   if (!(await actorFor(data.user)).recapEditor) return NextResponse.json({ error: "Only a RECAP editor can connect Canva." }, { status: 403 });

@@ -147,6 +147,26 @@ The worker is a long-running poller, so it needs an always-on container, not a s
 
 Fly.io works the same way with `fly launch --dockerfile apps/worker/Dockerfile --no-public-ips` and `fly secrets set` for the keys.
 
+## Open demo (no sign-in)
+
+With `OPEN_DEMO=1` the site opens on "RECAP team or a member organisation" and every visitor is signed in, on the server, as one shared demo account. Visitors can make stories, send filming links, upload and review, but only inside the demo organisations.
+
+1. In Supabase (Authentication > Users > Add user), create the demo user yourself with a long random password. Copy its user id.
+2. Apply migration `20261215010000_open_demo_scope.sql` (`npx supabase db push --remote`).
+3. `npm run open-demo-account:hosted -- <user-id>`. This makes the account a RECAP editor limited to the illustrative organisations from the new-story flow. It never creates users.
+4. In Vercel, set `OPEN_DEMO=1`, `OPEN_DEMO_EMAIL` and `OPEN_DEMO_PASSWORD` (server only, never `NEXT_PUBLIC_`). Optional: `OPEN_DEMO_STORIES_PER_DAY` (default 20) and `MAX_FILES_PER_STORY` (for example 12). Redeploy.
+5. On the Railway worker, set `WORKER_DAILY_CUT_CAP` (for example 20). Past that number of first cuts and revisions in a UTC day, jobs wait until the next day.
+
+What contains it:
+- Row-level security is the boundary, because a visitor holds the demo session token. The scoped account sees and edits only its organisations, can't change organisation settings or brands, and can't delete anything (restrictive policies).
+- Daily caps on new stories (web) and on first cuts and revisions (worker). Uploads stay under `MAX_UPLOAD_BYTES`.
+- Canva connect and settings are closed, and no Canva jobs are queued from the demo.
+
+What it doesn't contain:
+- Visitors share one account, so anything one visitor adds is visible to the others.
+- Notification emails still go to RECAP editors (and to an organisation's reviewer emails, which visitors can't change). Leave `RESEND_API_KEY` unset on the worker if that's unwanted.
+- Supabase limits password sign-ins per IP, and every new visitor is one sign-in from Vercel. Fine for a demo, not for heavy traffic.
+
 ## Before anyone outside the team uses it
 
 - [ ] Supabase Pro plan and a 5 GB file limit (or keep demos to clips under 50 MB).

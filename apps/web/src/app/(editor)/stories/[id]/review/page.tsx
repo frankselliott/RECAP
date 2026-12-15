@@ -136,7 +136,7 @@ async function remakeCanva(form: FormData) {
   const { actor } = await guard(storyId);
   if (!actor.recapEditor) back(storyId, "?error=" + encodeURIComponent("Only a RECAP editor can remake the social cards."));
   const renderId = String(form.get("renderId"));
-  await adminClient().from("jobs").insert({ kind: "canva", story_id: storyId, dedupe_key: `canva:${renderId}:${Date.now()}`, payload: { renderId } });
+  if (!env.openDemo) await adminClient().from("jobs").insert({ kind: "canva", story_id: storyId, dedupe_key: `canva:${renderId}:${Date.now()}`, payload: { renderId } }); // Canva stays off in the open demo
   back(storyId);
 }
 
@@ -149,7 +149,7 @@ async function saveImpact(form: FormData) {
   if (!v("value") || !v("description") || !v("sourcePeriod")) back(storyId, "?error=" + encodeURIComponent("A figure needs its value, what it measures, and its source and period."));
   await adminClient().from("stories").update({ confirmed_impact: { heading: v("heading") || undefined, value: v("value"), description: v("description"), sourcePeriod: v("sourcePeriod"), confirmedBy: user.email ?? user.id, confirmedAt: new Date().toISOString() } }).eq("id", storyId);
   const renderId = String(form.get("renderId"));
-  await adminClient().from("jobs").insert({ kind: "canva", story_id: storyId, dedupe_key: `canva:${renderId}:${Date.now()}`, payload: { renderId } });
+  if (!env.openDemo) await adminClient().from("jobs").insert({ kind: "canva", story_id: storyId, dedupe_key: `canva:${renderId}:${Date.now()}`, payload: { renderId } }); // Canva stays off in the open demo
   back(storyId);
 }
 
@@ -216,7 +216,7 @@ async function saveSpeaker(form: FormData) {
     await adminClient().from("stories").update({ status: "first-cut-running", next_action: "Putting the speaker's name on screen" }).eq("id", storyId);
     back(storyId, "?revising=1");
   }
-  await adminClient().from("jobs").insert({ kind: "canva", story_id: storyId, dedupe_key: `canva:${renderId}:${Date.now()}`, payload: { renderId } });
+  if (!env.openDemo) await adminClient().from("jobs").insert({ kind: "canva", story_id: storyId, dedupe_key: `canva:${renderId}:${Date.now()}`, payload: { renderId } }); // Canva stays off in the open demo
   back(storyId);
 }
 
