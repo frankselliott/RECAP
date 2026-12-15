@@ -8,7 +8,7 @@ import { adminClient } from "@/lib/supabase/admin";
 import { requireUser } from "@/lib/supabase/server";
 import { newLinkToken } from "@/lib/tokens";
 import QRCode from "qrcode";
-import { BriefSchema, StoryRequestSchema } from "@studio/core";
+import { BriefSchema, StoryRequestSchema, voiceoverScript } from "@studio/core";
 import { BriefEditor } from "@/components/brief-editor";
 import { SendPanel } from "@/components/send-panel";
 import { StageHeader, nextStep, stageIndex } from "@/components/story-stage";
@@ -215,6 +215,8 @@ const MORE_FIELDS = [
 ] as const;
 
 const MESSAGES: Record<string, string> = {
+  "music-link": "That music link can't be used. Paste a full https:// link to the audio file.",
+  "music-rights": "Tick the box to confirm you have the right to use the music.",
   brief: "Those changes couldn't be saved. Check that no field is empty and try again.",
   interview: "The interview must stay as an essential shot.",
   redraft: "A new draft couldn't be made just now. Edit this one, or try again later.",
@@ -228,6 +230,29 @@ const MESSAGES: Record<string, string> = {
 const box = "border-t-2 border-ink pt-4";
 const fold = "border-t border-line";
 
+/** A link to music the team may use. The worker fetches it for the cut (https, audio only, size-capped). */
+async function setMusicLink(form: FormData) {
+  "use server";
+  const { sb } = await requireUser();
+  const storyId = String(form.get("storyId"));
+  const raw = String(form.get("musicUrl") ?? "").trim();
+  if (form.get("clear")) {
+    await sb.from("stories").update({ music_url: null, music_rights: null, updated_at: new Date().toISOString() }).eq("id", storyId);
+    redirect(`/stories/${storyId}?saved=music#sound`);
+  }
+  let url: URL | null = null;
+  try {
+    url = new URL(raw);
+  } catch {
+    url = null;
+  }
+  if (!url || url.protocol !== "https:" || raw.length > 1000) redirect(`/stories/${storyId}?error=music-link#sound`);
+  if (!form.get("rights")) redirect(`/stories/${storyId}?error=music-rights#sound`);
+  const { error } = await sb.from("stories").update({ music_url: url.toString(), music_rights: `Confirmed by the editor on ${new Date().toISOString().slice(0, 10)}`, updated_at: new Date().toISOString() }).eq("id", storyId);
+  if (error) redirect(`/stories/${storyId}?error=music-link#sound`);
+  redirect(`/stories/${storyId}?saved=music#sound`);
+}
+
 export default async function StoryPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ newLink?: string; label?: string; error?: string; saved?: string }> }) {
   const { id } = await params;
   const { newLink, label, error, saved } = await searchParams;
@@ -238,7 +263,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
   const brief = briefRow!.content as Brief;
   const approved = !!briefRow!.approved_at;
   const { data: links } = await sb.from("contributor_links").select("id, label, expires_at, revoked_at, submitted_at").eq("story_id", id).order("created_at");
-  const { data: media } = await sb.from("media").select("id, original_name, role, status, check_report, classification, size_bytes").eq("story_id", id).neq("status", "replaced").order("created_at");
+  const { data: media } = await sb.from("media").select("id, original_name, role, status, check_report, classification, size_bytes, description").eq("story_id", id).neq("status", "replaced").order("created_at");
   const { data: renders } = await sb.from("renders").select("id, version, method, report, created_at").eq("story_id", id).order("version", { ascending: false });
   const readiness = approved ? await assessReadiness(sb, id) : null;
   const latestRendered = (renders ?? []).some((r) => (r.report as { status?: string }).status === "rendered");
@@ -257,6 +282,14 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
   // Held attempts made no film, so they don't count as versions: the first film is "First cut".
   const renderedCount = (renders ?? []).filter((r) => (r.report as { status?: string }).status === "rendered").length;
   const lastReport = renders?.[0]?.report as { status?: string; renders?: Array<{ durationSec: number }>; transcripts?: unknown[] } | undefined;
+  const fullReq = story.request as { voiceover?: boolean; music?: boolean } | null;
+  const wantsVoiceover = !!fullReq?.voiceover;
+  const wantsMusic = !!fullReq?.music;
+  const voScriptParsed = StoryRequestSchema.safeParse(story.request);
+  const voScript = brief.voiceover ?? (voScriptParsed.success && wantsVoiceover ? voiceoverScript(voScriptParsed.data) : undefined);
+  const voFor = (part: string) => (media ?? []).some((m) => m.role === "voiceover" && String((m as { description?: string | null }).description ?? "").endsWith(part) && m.status !== "unusable");
+  const soundSkipped = ((renders?.[0]?.report as { sound?: { skipped?: Array<{ reason: string }> } } | undefined)?.sound?.skipped ?? []).slice(0, 4);
+  const musicFile = (media ?? []).find((m) => m.role === "music" && m.status !== "unusable");
   const mmss = (s: number) => `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, "0")} s`;
   const stats = [
     `Brief v${briefRow!.version}${approved ? " approved" : " draft"}`,
@@ -507,7 +540,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
         {step.href && !step.href.startsWith("#") && <Link href={step.href} className="rounded-full bg-green-500 px-5 py-2.5 text-sm font-semibold text-ink hover:bg-green-600">{step.button}</Link>}
       </section>
       {error && <p role="alert" className="rounded bg-alert-soft p-3 text-sm">{MESSAGES[error] ?? "Something went wrong. Try again."}</p>}
-      {saved && <p role="status" className="rounded bg-ok-soft p-3 text-sm">{saved === "redraft" ? "Here's a new draft. The earlier one is kept." : "Saved. The earlier version is kept."}</p>}
+      {saved && <p role="status" className="rounded bg-ok-soft p-3 text-sm">{saved === "redraft" ? "Here's a new draft. The earlier one is kept." : saved === "music" ? "Music link saved." : "Saved. The earlier version is kept."}</p>}
 
       {story.status === "needs-material" && fitHold && (
         <section role="alert" className="border-l-4 border-ochre bg-ochre-soft p-4 text-sm" data-testid="fit-hold">
@@ -591,6 +624,49 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
           <div className="pb-5">{material}</div>
         </details>
       ))}
+
+      {(wantsVoiceover || wantsMusic) && (
+        <section id="sound" className={`${box} scroll-mt-4`} data-testid="sound-panel">
+          <h2 className="text-xl font-bold tracking-tight">Voiceover and music</h2>
+          <p className="mt-1 text-sm text-ink-soft">Upload recordings and music on the footage page{approved ? "" : " once the brief is approved"}. The first cut puts the voiceover at the start and end, over pictures, and plays the music quietly under the film.</p>
+          {soundSkipped.length > 0 && (
+            <ul className="mt-3 border-l-4 border-ochre bg-ochre-soft p-3 text-sm" data-testid="sound-skipped">
+              {soundSkipped.map((x, i) => <li key={i}>{x.reason}</li>)}
+            </ul>
+          )}
+          {wantsVoiceover && (
+            <div className="mt-4" data-testid="vo-panel">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-soft">Voiceover script · edit it in the brief</h3>
+              <dl className="mt-2 divide-y divide-line border-y border-line text-sm">
+                <div className="grid grid-cols-[8rem_1fr_auto] gap-3 py-2"><dt className="text-ink-soft">Opening</dt><dd>{voScript?.opening ?? "Not written yet"}</dd><dd className="text-ink-soft">{voFor("opening") ? "Recorded" : "Not recorded"}</dd></div>
+                <div className="grid grid-cols-[8rem_1fr_auto] gap-3 py-2"><dt className="text-ink-soft">Closing</dt><dd>{voScript?.closing ?? "Not written yet"}</dd><dd className="text-ink-soft">{voFor("closing") ? "Recorded" : "Not recorded"}</dd></div>
+              </dl>
+            </div>
+          )}
+          {wantsMusic && (
+            <div className="mt-4" data-testid="music-panel">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-soft">Music</h3>
+              {musicFile && <p className="mt-1 text-sm">Uploaded: {musicFile.original_name}. This is used ahead of any link.</p>}
+              {story.music_url ? (
+                <form action={setMusicLink} className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+                  <input type="hidden" name="storyId" value={id} />
+                  <span className="min-w-0 break-all">Link: <a href={story.music_url} className="underline" rel="noreferrer noopener" target="_blank">{story.music_url}</a></span>
+                  <SubmitButton name="clear" value="1" pending="Removing…" className="text-xs underline">Remove</SubmitButton>
+                </form>
+              ) : (
+                <form action={setMusicLink} className="mt-2 grid gap-2 text-sm">
+                  <input type="hidden" name="storyId" value={id} />
+                  <label className="font-medium" htmlFor="musicUrl">Or paste a link to the track</label>
+                  <input id="musicUrl" name="musicUrl" type="url" inputMode="url" placeholder="https://…/track.mp3" required pattern="https://.*" className="border border-line bg-card px-3 py-2" data-testid="music-url" />
+                  <span className="text-xs text-ink-soft">A direct link to an audio file (MP3, M4A, WAV), or a shared file that downloads directly. Streaming pages such as YouTube or Spotify can&apos;t be used.</span>
+                  <label className="flex items-start gap-2"><input type="checkbox" name="rights" required className="mt-0.5 size-4" data-testid="music-url-rights" /> We have the right to use this music in the film.</label>
+                  <SubmitButton pending="Saving…" className="w-fit rounded-full border border-ink px-4 py-1.5 text-sm font-medium" data-testid="music-url-save">Save music link</SubmitButton>
+                </form>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       {approved && stage > 1 && (
         <details className={fold}>

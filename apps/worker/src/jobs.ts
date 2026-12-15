@@ -24,7 +24,9 @@ import {
   type FormatId,
   type Planner,
   type UploadedFile,
+  probe as probeMedia,
 } from "@studio/engine";
+import { fetchMusicLink } from "./music-link.js";
 
 export interface WorkerConfig {
   workDir: string;
@@ -61,6 +63,20 @@ export async function checkMediaJob(sb: SupabaseClient, cfg: WorkerConfig, paylo
   if (!m || m.status === "replaced") return { skipped: true };
   await sb.from("media").update({ status: "checking" }).eq("id", m.id);
   const local = await fetchObject(sb, cfg, m.storage_path);
+  if (m.role === "voiceover" || m.role === "music") {
+    // Sound only: it needs a sound track and a sensible length; no picture checks, no reclassifying.
+    const p = await probeMedia(local).catch(() => null);
+    const findings = !p?.audio
+      ? [{ code: "no-audio", severity: "failure", message: "This file has no sound we can use.", advice: "Upload the recording as an MP3, M4A or WAV file." }]
+      : p.durationSec < 1
+        ? [{ code: "too-short", severity: "failure", message: "This recording is shorter than a second.", advice: "Record the whole line and upload it again." }]
+        : m.role === "voiceover" && p.durationSec > 60
+          ? [{ code: "long-voiceover", severity: "warning", message: "This voiceover is longer than a minute; only the first minute is used.", advice: "Record each part of the script as its own short file." }]
+          : [];
+    const usable = !findings.some((f) => f.severity === "failure");
+    await sb.from("media").update({ status: usable ? "checked" : "unusable", check_report: { usable, findings, metrics: {}, durationSec: p?.durationSec }, updated_at: new Date().toISOString() }).eq("id", m.id);
+    return { usable, findings: findings.length };
+  }
   const isDoc = /\.(pdf|png|jpe?g|heic)$/i.test(m.original_name);
   const report = isDoc ? { usable: true, findings: [], metrics: {} } : await checkMaterial(local, { expectSpeech: m.role === "interview" });
   const probe = "probe" in report ? report.probe : undefined;
@@ -105,7 +121,7 @@ function fitCheckerFromEnv(): FitChecker {
 export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { id: string; story_id: string; payload: { mediaVersion: string; allowMismatch?: boolean } }) {
   const r = await assessReadiness(sb, job.story_id);
   if (r.pendingChecks > 0) throw new RetryLater(10, `${r.pendingChecks} file(s) still being checked`);
-  const { data: story } = await sb.from("stories").select("id, association_id, title, format, request, illustrative, associations(name, cta_headline, cta_action)").eq("id", job.story_id).single();
+  const { data: story } = await sb.from("stories").select("id, association_id, title, format, request, illustrative, music_url, associations(name, cta_headline, cta_action)").eq("id", job.story_id).single();
   if (!story) throw new Error("story missing");
   const assocCta = story.associations as unknown as { name?: string; cta_headline?: string | null; cta_action?: string | null } | null;
   const cta = assocCta?.cta_headline ? { title: assocCta.cta_headline, ...(assocCta.cta_action ? { subtitle: assocCta.cta_action } : {}) } : undefined;
@@ -123,6 +139,11 @@ export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { 
     if (/\.(pdf|png|jpe?g|heic)$/i.test(m.original_name)) continue; // documents are for the editor, not the auto cut
     const local = await fetchObject(sb, cfg, m.storage_path);
     const reqs = (reqLinks ?? []).filter((l) => l.media_id === m.id).map((l) => l.shot_requirements as unknown as { shot_type: ShotTypeId; editorial_purpose: string; what_to_film: string });
+    if (m.role === "voiceover" || m.role === "music") {
+      const part = /closing$/.test(m.description ?? "") ? "closing" : "opening";
+      uploads.push({ id: `m-${m.id.slice(0, 8)}`, path: local, role: m.role, ...(m.role === "voiceover" ? { part } : {}), illustrative: !!story.illustrative });
+      continue;
+    }
     const isInterview = m.role === "interview" || reqs.some((q) => q.shot_type.includes("interview"));
     uploads.push({
       id: `m-${m.id.slice(0, 8)}`,
@@ -132,7 +153,23 @@ export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { 
       illustrative: !!story.illustrative,
     });
   }
-  const req = story.request as { whatIsHappening: string; audience: string; desiredOutcome: string; knownFacts?: string; sensitivities?: string; language?: string; interviewLanguage?: string; products?: Array<{ name: string }> };
+  const req = story.request as { whatIsHappening: string; audience: string; desiredOutcome: string; knownFacts?: string; sensitivities?: string; language?: string; interviewLanguage?: string; products?: Array<{ name: string }>; voiceover?: boolean; music?: boolean };
+  // Music from a link, when nobody uploaded a file. A link that can't be used doesn't stop the cut.
+  const soundNotes: string[] = [];
+  if (req.music && story.music_url && !uploads.some((u) => u.role === "music")) {
+    const dest = join(cfg.workDir, "media", "music-links", `${story.id}.audio`);
+    await mkdir(dirname(dest), { recursive: true });
+    try {
+      await fetchMusicLink(story.music_url, dest);
+      uploads.push({ id: `ml-${story.id.slice(0, 8)}`, path: dest, role: "music", illustrative: !!story.illustrative });
+    } catch (e) {
+      soundNotes.push(`Music link not used: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  if (!req.voiceover) for (let i = uploads.length - 1; i >= 0; i--) if (uploads[i]!.role === "voiceover") uploads.splice(i, 1);
+  if (!req.music) for (let i = uploads.length - 1; i >= 0; i--) if (uploads[i]!.role === "music") uploads.splice(i, 1);
+  const { data: approvedBrief } = await sb.from("briefs").select("content").eq("story_id", story.id).not("approved_at", "is", null).order("version", { ascending: false }).limit(1).maybeSingle();
+  const voScript = (approvedBrief?.content as { voiceover?: { opening?: string; closing?: string } } | undefined)?.voiceover;
   // Transcribe in the language people speak on camera, not the language the brief is written in.
   const spoken = req.interviewLanguage ?? req.language;
   for (const u of uploads) if (u.role === "interview" && spoken) u.language = spoken;
@@ -146,7 +183,12 @@ export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { 
     planner: plannerFromEnv(),
     fit: { checker: fitCheckerFromEnv(), ...(assocCta?.name ? { organisation: assocCta.name.replace(/\s*\((fictional|illustrative)\)$/i, "") } : {}), ...(req.products?.length ? { featuring: req.products.map((p) => p.name) } : {}), override: !!job.payload.allowMismatch },
     ...(story.illustrative ? { disclosure: "Illustrative demonstration" } : {}),
+    ...(voScript ? { voiceoverScript: voScript } : {}),
   });
+  if (soundNotes.length) {
+    report.sound ??= { voiceover: [], skipped: [] };
+    for (const n of soundNotes) report.sound.skipped.push({ id: "music-link", reason: n });
+  }
 
   // A processing failure (as opposed to missing material) goes back to the queue,
   // which retries with backoff and marks the story failed only after the last attempt.

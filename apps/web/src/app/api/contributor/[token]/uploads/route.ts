@@ -11,13 +11,18 @@ const Body = z.object({
   size: z.number().int().positive(),
   mime: z.string().max(100).default(""),
   requirementIds: z.array(z.string().uuid()).max(20).default([]),
-  role: z.enum(["interview", "supporting", "document"]).optional(),
+  role: z.enum(["interview", "supporting", "document", "voiceover", "music"]).optional(),
   comment: z.string().max(1000).optional(),
+  /** Voiceover: which line of the brief's script this recording is. */
+  part: z.enum(["opening", "closing"]).optional(),
+  /** Music: the uploader confirms they may use it. */
+  rightsConfirmed: z.boolean().optional(),
 });
+const SOUND = /\.(m4a|mp3|wav|aac)$/i;
 
 const tooBig = (max: number) => `This file is larger than the ${fmtBytes(max)} limit. Please send a shorter clip or ask your coordinator.`;
 
-const ALLOWED = /\.(mp4|mov|m4v|mkv|webm|3gp|jpg|jpeg|png|heic|pdf|m4a|mp3|wav)$/i;
+const ALLOWED = /\.(mp4|mov|m4v|mkv|webm|3gp|jpg|jpeg|png|heic|pdf|m4a|mp3|wav|aac)$/i;
 
 /** Register an upload and return a short-lived signed, resumable (TUS) upload target. */
 export async function POST(req: Request, { params }: { params: Promise<{ token: string }> }) {
@@ -28,6 +33,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   const b = parsed.data;
   if (!ALLOWED.test(b.name)) return fail("This type of file is not supported. Please upload video (MP4 or MOV), photos, audio or PDF.");
   if (b.size > env.maxUploadBytes) return fail(tooBig(env.maxUploadBytes), 413);
+  const sound = b.role === "voiceover" || b.role === "music";
+  if (sound && !SOUND.test(b.name)) return fail("Please upload the recording as an audio file (M4A, MP3, WAV or AAC).");
+  if (sound && b.requirementIds.length) return fail("That upload request was not understood.");
+  if (b.role === "music" && !b.rightsConfirmed) return fail("Please confirm you have the right to use this music.");
   const sb = adminClient();
   const { count } = await sb.from("media").select("id", { count: "exact", head: true }).eq("story_id", ctx.storyId);
   if ((count ?? 0) >= env.maxFilesPerStory) return fail("This assignment has reached its file limit. Ask your coordinator.", 429);
@@ -41,7 +50,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   const safeName = b.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(-120);
   const { data: m, error } = await sb
     .from("media")
-    .insert({ story_id: ctx.storyId, association_id: ctx.associationId, link_id: ctx.linkId, storage_path: `pending/${crypto.randomUUID()}`, original_name: b.name, size_bytes: b.size, mime: b.mime, role: role ?? "supporting", comment: b.comment, uploaded_by: "contributor-link" })
+    .insert({ story_id: ctx.storyId, association_id: ctx.associationId, link_id: ctx.linkId, storage_path: `pending/${crypto.randomUUID()}`, original_name: b.name, size_bytes: b.size, mime: b.mime, role: role ?? "supporting", comment: b.comment, uploaded_by: "contributor-link", ...(b.role === "voiceover" ? { description: `Voiceover: ${b.part ?? "opening"}` } : {}), ...(b.role === "music" ? { description: "Music: the uploader confirmed they have the right to use it" } : {}) })
     .select("id")
     .single();
   if (error || !m) return fail("Could not start the upload. Please try again.", 500);

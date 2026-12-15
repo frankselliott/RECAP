@@ -168,6 +168,10 @@ interface AudioLayer {
   gainDb: number;
   fadeIn: number;
   fadeOut: number;
+  /** Music: loop the file to cover the whole film. */
+  loop?: boolean;
+  /** Music: dip by duckDb during these [start, end] windows (dialogue). */
+  duck?: { windows: Array<[number, number]>; duckDb: number };
 }
 
 /** Every dialogue and natural-sound clip, as one layer each. */
@@ -182,12 +186,36 @@ function audioLayers(edl: Edl): AudioLayer[] {
       const len = s.sourceOut - s.sourceIn;
       return { label: `n${i}`, what: `natural sound ${i + 1}`, assetId: s.assetId, sourceIn: s.sourceIn, len, startAt: s.timelineStart, gainDb: s.gainDb, fadeIn: Math.min(0.4, len / 3), fadeOut: Math.min(0.6, len / 3) };
     }),
+    ...edl.tracks.music.map((m, i) => {
+      const D = edl.durationSec;
+      const windows = edl.tracks.dialogue.map((d) => [d.timelineStart, d.timelineStart + (d.sourceOut - d.sourceIn)] as [number, number]);
+      return { label: `m${i}`, what: "music", assetId: m.assetId, sourceIn: m.sourceIn, len: D, startAt: 0, gainDb: m.gainDb, fadeIn: Math.min(1.5, D / 4), fadeOut: Math.min(2.5, D / 4), loop: true, duck: { windows, duckDb: m.duckDb } };
+    }),
   ];
 }
 
 function layerInput(edl: Edl, layer: AudioLayer, opts: RenderOptions) {
   const asset = edl.assets.find((a) => a.id === layer.assetId)!;
+  if (layer.loop) return ["-stream_loop", "-1", "-ss", f3(layer.sourceIn), "-i", safePath(opts.mediaRoot, asset.path)];
   return ["-ss", f3(layer.sourceIn), "-t", f3(layer.len), "-i", safePath(opts.mediaRoot, asset.path)];
+}
+
+/**
+ * Dip the music under speech: full level between dialogue, duckDb lower during it, with
+ * 0.3 s ramps either side so the change is heard as a mix, not a switch. Times are in the
+ * layer's own time (film time minus `offset`).
+ */
+export function duckFilter(windows: Array<[number, number]>, duckDb: number, offset = 0): string {
+  if (!windows.length || duckDb >= 0) return "anull";
+  const R = 0.3;
+  const dip = (1 - Math.pow(10, duckDb / 20)).toFixed(4);
+  const g = windows.map(([a, b]) => {
+    const s = a - offset;
+    const e = b - offset;
+    return `clip((t-${f3(s - R)})/${R},0,1)*clip((${f3(e + R)}-t)/${R},0,1)`;
+  });
+  const most = g.reduce((acc, x) => `max(${acc},${x})`);
+  return `volume=volume='1-${dip}*${most}':eval=frame`;
 }
 
 /** Filters that turn input `idx` into one full-length sound layer labelled `layer.label`. */
@@ -201,7 +229,8 @@ function layerFilters(D: number, layer: AudioLayer, idx: number): string[] {
   }
   out.push(
     `[${idx}:a]${AFMT},atrim=duration=${f3(len)},asetpts=PTS-STARTPTS,` +
-      `afade=t=in:d=${layer.fadeIn},afade=t=out:st=${f3(Math.max(0, len - layer.fadeOut))}:d=${layer.fadeOut},volume=${layer.gainDb}dB[${label}clip]`,
+      `afade=t=in:d=${layer.fadeIn},afade=t=out:st=${f3(Math.max(0, len - layer.fadeOut))}:d=${layer.fadeOut},volume=${layer.gainDb}dB` +
+      `${layer.duck ? `,${duckFilter(layer.duck.windows, layer.duck.duckDb, startAt)}` : ""}[${label}clip]`,
   );
   parts.push(`${label}clip`);
   const rest = D - startAt - len;

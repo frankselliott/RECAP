@@ -65,7 +65,7 @@ describe("EDL validation", () => {
   it("rejects dialogue from a non-interview asset", () => {
     const e = good();
     e.tracks.dialogue[0].assetId = "br-wide";
-    expect(JSON.stringify(validateEdl(e))).toMatch(/must come from an interview asset/);
+    expect(JSON.stringify(validateEdl(e))).toMatch(/must come from an interview or voiceover asset/);
   });
 });
 
