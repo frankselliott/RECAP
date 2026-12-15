@@ -15,6 +15,9 @@ export async function loadAssignment(ctx: LinkContext) {
   const { data: links } = await sb.from("media_requirements").select("media_id, requirement_id").in("requirement_id", (reqs ?? []).map((r) => r.id));
   const readiness = await assessReadiness(sb, ctx.storyId);
   const { data: lastJob } = await sb.from("jobs").select("status, result, updated_at").eq("story_id", ctx.storyId).eq("kind", "first-cut").order("created_at", { ascending: false }).limit(1).maybeSingle();
-  return { story: story!, association: assoc!, brand: brand?.profile ?? null, brief: brief!, requirements: reqs ?? [], media: media ?? [], links: links ?? [], readiness, lastJob, link: ctx };
+  const { data: linkRow } = await sb.from("contributor_links").select("label").eq("id", ctx.linkId).maybeSingle();
+  // Someone delivering footage that already exists (an editor, or a story set up that way) gets the bulk upload first.
+  const haveFootage = story!.capture_method === "existing-material" || linkRow?.label === "Editor upload";
+  return { haveFootage, story: story!, association: assoc!, brand: brand?.profile ?? null, brief: brief!, requirements: reqs ?? [], media: media ?? [], links: links ?? [], readiness, lastJob, link: ctx };
 }
 export type Assignment = Awaited<ReturnType<typeof loadAssignment>>;

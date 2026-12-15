@@ -16,7 +16,7 @@ const Flow = z.object({
   idea: z.string().min(1),
   products: z.array(z.string()).max(6),
   interviewLanguage: z.string().regex(/^[a-z]{2,3}$/),
-  capture: z.enum(["guided-phone", "film-crew"]),
+  capture: z.enum(["guided-phone", "film-crew", "existing-material"]),
   answers: z.object({
     story: z.string().trim().min(10).max(2000),
     audience: z.string().trim().min(3).max(500),
@@ -95,7 +95,7 @@ export async function createFromFlow(form: FormData) {
   const title = f.headline ?? `${org.name}: ${idea.name.replace(/^An? /, "")}${products.length ? `, ${products.map((p) => p.name).join(" and ")}` : ""}`.replace(/: (\w)/, (_, c: string) => `: ${c.toUpperCase()}`).slice(0, 120);
   const { data: story, error } = await sb
     .from("stories")
-    .insert({ association_id: assoc.id, title, format: req.format, entry_point: req.entryPoint, capture_method: req.captureMethod, request: req, due_date: req.targetDate, priority: "supporting", illustrative: true, created_by: user.id, idempotency_key: f.idempotencyKey, currency: assoc.default_currency, next_action: "Review and approve the brief" })
+    .insert({ association_id: assoc.id, title, format: req.format, entry_point: req.entryPoint, capture_method: req.captureMethod, request: req, due_date: req.targetDate, priority: "supporting", illustrative: true, created_by: user.id, idempotency_key: f.idempotencyKey, currency: assoc.default_currency, next_action: f.capture === "existing-material" ? "Check the brief, then upload your footage" : "Review and approve the brief" })
     .select("id")
     .single();
   if (error?.code === "23505") {
