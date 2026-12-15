@@ -4,6 +4,7 @@ import { mkdir, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { probe, type ProbeInfo } from "./probe.js";
 import { FFMPEG, runOk } from "./proc.js";
+import { ffmpegThreads } from "./render.js";
 
 export const NORMALISE_PROFILE = "mezz-v1";
 
@@ -62,11 +63,11 @@ export async function normalise(
   const scale = `scale='if(gte(iw,ih),min(${maxLongEdge},iw),-2)':'if(gte(iw,ih),-2,min(${maxLongEdge},ih))':flags=lanczos`;
   const args = [
     "-hide_banner", "-y", "-v", "error",
-    "-i", srcPath,
+    "-threads", String(ffmpegThreads().decode), "-i", srcPath,
     "-map", "0:v:0",
     ...(info.audio ? ["-map", "0:a:0"] : []),
     "-vf", `${scale},fps=${fps},setsar=1,format=yuv420p`,
-    "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-profile:v", "high",
+    "-c:v", "libx264", "-threads", String(ffmpegThreads().encode), "-preset", "veryfast", "-crf", "17", "-profile:v", "high",
     "-g", String(fps), "-bf", "0",
     ...(info.audio ? ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"] : []),
     "-movflags", "+faststart",
