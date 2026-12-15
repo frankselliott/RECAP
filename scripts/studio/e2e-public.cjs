@@ -37,7 +37,7 @@ const ok = (m) => { pass++; console.log(`  ✓ ${m}`); };
 
   // Sample story: honest label, film, running order seeks, both shapes, the editor's notes.
   await Promise.all([p.waitForURL(/\/sample$/), p.getByTestId("cta-sample").click()]);
-  assert.match(await p.getByTestId("sample-disclosure").innerText(), /fictional.*synthetic.*stand-in/s);
+  assert.match(await p.getByTestId("sample-disclosure").innerText(), /fictional.*synthetic.*drawings/s);
   const video = p.getByTestId("sample-video");
   assert.ok(await video.isVisible());
   await p.locator('ol[aria-label^="Running order"] button').nth(2).click();
@@ -52,8 +52,8 @@ const ok = (m) => { pass++; console.log(`  ✓ ${m}`); };
   assert.ok((await p.getByTestId("review-notes").locator("li").count()) >= 3);
   assert.match(await p.getByTestId("package-drafts").innerText(), /Written story draft[\s\S]*Social posts/);
   assert.match(await p.getByTestId("brand-preview").innerText(), /.+/);
-  assert.match(await p.locator("#credits").innerText(), /Footage credits/);
-  ok("sample story: inputs, drafts, editor's notes, sign-off and credits");
+  assert.match(await p.locator("#how-made").innerText(), /How this sample was made/);
+  ok("sample story: inputs, drafts, editor's notes, sign-off and how it was made");
 
   // Filming guide: the real contributor screen with uploads off.
   await p.goto(`${APP}/sample/filming`);

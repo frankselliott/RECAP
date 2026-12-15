@@ -3,7 +3,7 @@ import Link from "next/link";
 import { socialCopy, writtenStory } from "@studio/core";
 import { btnPrimary, btnSecondary, kicker } from "@/components/public-chrome";
 import { SamplePlayer, SeekTo } from "@/components/sample-player";
-import { clock, CREDITS, loadSample, PURPOSE, RECEIVED, REVIEW_NOTES, sampleFile } from "@/lib/sample";
+import { clock, loadSample, PURPOSE, RECEIVED, REVIEW_NOTES, sampleFile } from "@/lib/sample";
 
 export const metadata: Metadata = { title: "Sample story: the technicians keeping Bangladesh's solar pumps running" };
 export const dynamic = "force-static";
@@ -14,7 +14,7 @@ const name = (s: string) => s.toLowerCase().replace(/\b\p{L}/gu, (c) => c.toUppe
 /**
  * One story, followed from the association's few lines to the first cut, with every piece
  * traceable to where it came from. It is a snapshot of a real run on the live site; the people,
- * voice and footage are stand-ins, and the page says so once, plainly, near the top.
+ * voice is synthetic and the pictures are sketches, and the page says so once, plainly, near the top.
  */
 export default async function SampleStory() {
   const s = await loadSample();
@@ -47,7 +47,7 @@ export default async function SampleStory() {
             ))}
           </ol>
           <p className="mt-4 max-w-3xl border-l-4 border-ochre pl-3 text-sm" data-testid="sample-disclosure">
-            <strong>Made by the real pipeline, with stand-ins.</strong> The technician is fictional, his voice is synthetic and the footage is openly licensed stand-in material, some of it filmed outside Bangladesh. Everything else on this page is what Story Studio produced on the live site, copied on {taken}. SPD Energy hasn&apos;t reviewed it. <a href="#credits" className="underline">Footage credits</a>
+            <strong>A sketched sample.</strong> The technician is fictional and his voice is synthetic. The pictures are drawings standing in for the clips a contributor would film. The brief, the choice of answers, the cut, captions and drafts are Story Studio&apos;s own work. SPD Energy hasn&apos;t reviewed it.
           </p>
           <nav aria-label="On this page" className="mt-5 flex flex-wrap gap-x-5 gap-y-1 text-sm">
             <a href="#film" className="underline">The first cut</a>
@@ -62,16 +62,11 @@ export default async function SampleStory() {
       <section id="film" aria-labelledby="film-h" className="mx-auto max-w-6xl scroll-mt-4 px-4 py-10 sm:px-6">
         <h2 id="film-h" className="text-2xl font-bold tracking-tight">The first cut</h2>
         <p className="mt-1 max-w-3xl text-ink-soft">
-          {c.excerpts.length} whole sentences from a {s.questions.length}-question phone interview, chosen against the brief, with the association&apos;s clips laid over them. Press any line to hear it.
+          {c.excerpts.length} whole sentences from a {s.questions.length}-question phone interview, chosen against the brief, with a drawing in place of each clip the association sent. Press any line to hear it.
         </p>
         <div className="mt-5">
           <SamplePlayer landscape={sampleFile(s.files_.film16x9)} vertical={s.files_.film9x16 ? sampleFile(s.files_.film9x16) : null} poster={sampleFile("poster.jpg")} title={s.title} endsAt={c.webCopyTrimmedAtSec} chapters={chapters} />
         </div>
-        {c.webCopyTrimmedAtSec != null && (
-          <p className="mt-3 max-w-3xl text-sm text-ink-soft" data-testid="trim-note">
-            This copy stops at {clock(c.webCopyTrimmedAtSec)}. On the live site the picture of this first cut ran out {Math.round(c.soundSec - c.webCopyTrimmedAtSec)} seconds before the sound, so the last answer and the closing card were never seen. Reviewing it found the fault, which is now fixed; version 2 will replace this copy.
-          </p>
-        )}
       </section>
 
       {/* ---- 2. inputs */}
@@ -79,23 +74,22 @@ export default async function SampleStory() {
         <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
           <h2 id="sent-h" className="text-2xl font-bold tracking-tight">What the association sent</h2>
           <p className="mt-1 max-w-3xl text-ink-soft">
-            One person with a phone and a link. {essentialIn} of {essentialAll} essential shots and {shotsIn} of {s.shotStatus.length} shots on the list arrived, as {s.files.length} files. Each one is shown where it ends up in the film.
+            One person with a phone and a link. {essentialIn} of {essentialAll} essential shots and {shotsIn} of {s.shotStatus.length} shots on the list arrived, as {s.files.length} files. Here is each one, as drawn in the sketched film.
           </p>
           <ul className="mt-6 grid grid-cols-2 gap-x-4 gap-y-6 lg:grid-cols-3" data-testid="received-files">
-            {RECEIVED.filter((r) => s.files.includes(r.file)).map((r) => (
+            {RECEIVED.filter((r) => s.files.includes(r.file)).map((r) => {
+              const at = s.sketch?.firstUse[r.scene];
+              return (
               <li key={r.file}>
-                {r.still ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={sampleFile(r.still)} alt={`Frame from ${r.file}: ${r.what}`} className="aspect-video w-full object-cover" />
-                ) : (
-                  <div className="flex aspect-video w-full items-center justify-center border border-dashed border-line text-sm text-ink-soft">Received, not used</div>
-                )}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={sampleFile(`sketch-${r.scene}.jpg`)} alt={`Sketch: ${r.what}`} className="aspect-video w-full object-cover" />
                 <p className="mt-2 break-all font-mono text-xs text-ink-soft">{r.file}</p>
                 <p className="text-sm font-semibold leading-snug sm:text-base">{r.what}</p>
                 <p className="text-sm text-ink-soft">Fills the shot: {r.shot}</p>
-                {r.at != null && <SeekTo at={r.at} className="mt-1 text-sm font-semibold text-green-700 underline">See it in the film at {clock(r.at)}</SeekTo>}
+                {at != null && <SeekTo at={at} className="mt-1 text-sm font-semibold text-green-700 underline">See it in the film at {clock(at)}</SeekTo>}
               </li>
-            ))}
+              );
+            })}
           </ul>
           <div className="mt-8 grid gap-8 md:grid-cols-2">
             <details className="border-t-2 border-ink pt-3">
@@ -231,15 +225,9 @@ export default async function SampleStory() {
           <Link href="/how-it-works" className={btnSecondary}>How a weekly cycle works</Link>
           <Link href="/start" className={btnSecondary}>Start your own story</Link>
         </div>
-        <details id="credits" className="mt-10 scroll-mt-4 border-t border-line pt-4 text-sm">
-          <summary className="cursor-pointer font-semibold">Footage credits and licences</summary>
-          <p className="mt-2 text-ink-soft">Stand-in footage from Wikimedia Commons. None of it was filmed for SPD Energy or RECAP. The film adapts CC BY-SA 4.0 material and is shared under the same licence.</p>
-          <ul className="mt-2 space-y-1.5">
-            {CREDITS.map((cr) => (
-              <li key={cr.url}><a href={cr.url} className="underline" rel="noreferrer">{cr.title}</a> · {cr.author} · {cr.licence} · <span className="text-ink-soft">{cr.usedFor}</span></li>
-            ))}
-          </ul>
-          <p className="mt-3 text-ink-soft">Copied from the open demo: {c.versions[0] ?? "first cut"}.</p>
+        <details id="how-made" className="mt-10 scroll-mt-4 border-t border-line pt-4 text-sm">
+          <summary className="cursor-pointer font-semibold">How this sample was made</summary>
+          <p className="mt-2 max-w-3xl text-ink-soft">The brief, interview questions, shot list and editor notes come from a run of Story Studio on the open demo. The interview is a synthetic voice reading the answers of a fictional technician. The drawings were made for this page, one for each shot on the list. Story Studio&apos;s own editor chose and ordered the answers, laid the drawings over them, and added the captions, his name and the closing card, in landscape and vertical. When a real story is filmed, the association&apos;s clips take the place of the drawings.</p>
         </details>
       </section>
     </article>

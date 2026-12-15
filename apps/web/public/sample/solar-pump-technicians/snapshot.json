@@ -163,43 +163,43 @@
     "excerpts": [
       {
         "n": 1,
-        "filmAt": 3.52,
-        "lengthSec": 14.96,
+        "filmAt": 3,
+        "lengthSec": 15,
         "purpose": "opening",
         "text": "My name is Rafiqul Islam. I am a solar pump technician here in Bogura district. Most days I am on my motorbike from early morning, visiting pumps, checking the panels and the controllers, and answering calls from farmers."
       },
       {
         "n": 2,
-        "filmAt": 18.92,
-        "lengthSec": 10.48,
+        "filmAt": 18.4,
+        "lengthSec": 10.52,
         "purpose": "context",
         "text": "Before the solar pumps, most of these fields were watered with diesel pumps. The farmers had to buy fuel and carry it from the market. When the price went up, they watered less."
       },
       {
         "n": 3,
-        "filmAt": 29.8,
-        "lengthSec": 14.92,
+        "filmAt": 29.32,
+        "lengthSec": 14.96,
         "purpose": "challenge",
         "text": "I studied electrical work at a technical school, and then I trained on solar pumps for three months. The hardest part was the controller and finding faults. In the classroom it is simple, in the field with the sun on your back and a farmer waiting, it is different."
       },
       {
         "n": 4,
-        "filmAt": 45.12,
-        "lengthSec": 16.08,
+        "filmAt": 44.68,
+        "lengthSec": 16.12,
         "purpose": "explanation",
         "text": "When I service a pump, first I clean the panels, because dust is the biggest loss here. Then I check the cables and the connections, I look at the readings on the controller, and I listen to the pump. If the water is not flowing like it should, I go step by step until I find the problem."
       },
       {
         "n": 5,
-        "filmAt": 61.64,
-        "lengthSec": 19.28,
+        "filmAt": 61.2,
+        "lengthSec": 19.32,
         "purpose": "outcome",
         "text": "The farmers tell me the biggest change is that they don't worry about fuel anymore. One farmer told me he now waters in the middle of the day when the sun is strongest and he keeps his evenings for his family. The work is growing, but there are not enough trained technicians yet, and spare parts can take a long time to arrive. That is still a problem."
       },
       {
         "n": 6,
-        "filmAt": 81.28,
-        "lengthSec": 7.32,
+        "filmAt": 80.92,
+        "lengthSec": 7.36,
         "purpose": "advice",
         "text": "To young people I would say, this is good work and it is close to home. Learn the basics well and be patient in the field."
       }
@@ -229,12 +229,24 @@
       "Association",
       "Not yet"
     ],
-    "soundSec": 92.26,
-    "pictureSec": 73.48,
-    "webCopyTrimmedAtSec": 73.48
+    "soundSec": 92.88,
+    "pictureSec": 92.88,
+    "webCopyTrimmedAtSec": null
   },
   "files_": {
     "film16x9": "film-16x9.mp4",
     "film9x16": "film-9x16.mp4"
+  },
+  "sketch": {
+    "firstUse": {
+      "paddy": 0.5,
+      "interview": 3.5,
+      "road": 9.7,
+      "panels": 14.3,
+      "hands": 35.8,
+      "channel": 56.8,
+      "harvest": 72.5
+    },
+    "builtWith": "scripts/studio/build-sketch-sample.ts"
   }
 }

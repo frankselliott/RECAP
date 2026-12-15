@@ -8,7 +8,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:bg-card focus:p-2">Skip to content</a>
       <PublicHeader />
       <main id="main" className="flex-1">{children}</main>
-      <ConceptFooter extra="The sample story uses a fictional person, a synthetic voice and openly licensed stand-in footage. SPD Energy and Stride have not reviewed it." />
+      <ConceptFooter extra="The sample story uses a fictional person, a synthetic voice and sketches in place of footage. SPD Energy and Stride have not reviewed it." />
     </div>
   );
 }
