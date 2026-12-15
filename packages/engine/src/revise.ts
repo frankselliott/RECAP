@@ -23,6 +23,19 @@ export const RevisionOpSchema = z.discriminatedUnion("op", [
   /** Shorten an excerpt to whole words inside its current range. */
   z.object({ op: z.literal("trim-excerpt"), excerptId: id, sourceIn: z.number().nonnegative(), sourceOut: z.number().positive() }).strict(),
   z.object({ op: z.literal("set-end-card"), title: z.string().trim().min(1).max(80), subtitle: z.string().trim().max(120).optional() }).strict(),
+  /**
+   * Swap one shot of supporting footage for another clip from the same story: the editor saw
+   * something that must not be in the film (a stray watermark, a person who didn't agree to appear).
+   */
+  z.object({ op: z.literal("swap-shot"), brollId: id }).strict(),
+  /**
+   * Cover a moment of the interview picture with other footage from the story: the speaker looks
+   * away, someone walks through, or a stand-in picture shows something it shouldn't. Seconds are
+   * from the start of the excerpt; the sound is unchanged.
+   */
+  z.object({ op: z.literal("cover-moment"), excerptId: id, offsetSec: z.number().nonnegative(), lengthSec: z.number().min(1.5).max(8).default(3) }).strict(),
+  /** Never use this clip again in this film: every shot from it is swapped, and an opening shot from it is dropped. */
+  z.object({ op: z.literal("leave-out-clip"), assetId: id }).strict(),
 ]);
 export type RevisionOp = z.infer<typeof RevisionOpSchema>;
 
@@ -62,7 +75,82 @@ export function applyRevision(input: EditorialPlan, rawOps: unknown[]): Revision
   }
   const short = (s: string) => (s.length > 60 ? `${s.slice(0, 57)}…` : s);
 
+  // Supporting footage the plan can swap in: pictures from this story only, never an interview.
+  type PlanAsset = { id: string; kind: string; durationSec: number; label?: string };
+  const supportAssets = (plan.assets as PlanAsset[]).filter((a) => a.kind === "broll" || a.kind === "still");
+  const banned = new Set<string>();
+  const labelOf = (assetId: string) => (plan.assets as PlanAsset[]).find((a) => a.id === assetId)?.label ?? assetId;
+  /** Put a different clip in shot `k`'s slot: the least-used one, moving on through it if it's used already. */
+  const swap = (k: number): boolean => {
+    const b = plan.broll[k]!;
+    const len = b.sourceOut - b.sourceIn;
+    const uses = (id: string) => plan.broll.filter((x) => x.assetId === id).length;
+    const pick = supportAssets.filter((a) => a.id !== b.assetId && !banned.has(a.id) && a.durationSec >= Math.min(len, 1.5)).sort((x, y) => uses(x.id) - uses(y.id))[0];
+    if (!pick) return false;
+    const L = Math.min(len, pick.durationSec);
+    const start = Math.min((uses(pick.id) * 4.5) % Math.max(0.001, pick.durationSec - L), Math.max(0, pick.durationSec - L));
+    plan.broll[k] = { ...b, assetId: pick.id, sourceIn: Math.round(start * 1000) / 1000, sourceOut: Math.round((start + L) * 1000) / 1000, purpose: `Swapped in by the editor for ${labelOf(b.assetId)}` };
+    return true;
+  };
+
   for (const op of ops) {
+    if (op.op === "swap-shot" || op.op === "leave-out-clip") {
+      const targets = op.op === "swap-shot" ? plan.broll.map((b, k) => (b.id === op.brollId ? k : -1)).filter((k) => k >= 0) : plan.broll.map((b, k) => (b.assetId === op.assetId ? k : -1)).filter((k) => k >= 0);
+      if (op.op === "leave-out-clip") banned.add(op.assetId);
+      const dropOpen = op.op === "leave-out-clip" && plan.coldOpen?.assetId === op.assetId;
+      if (!targets.length && !dropOpen) {
+        errors.push(op.op === "swap-shot" ? `Shot ${op.brollId} is not in this version.` : `${labelOf(op.assetId)} is not used in this version.`);
+        continue;
+      }
+      // Swap from the last shot back, so removing one never shifts the index of the next.
+      let swapped = 0;
+      let removed = 0;
+      for (const k of [...targets].reverse()) {
+        if (op.op === "leave-out-clip") banned.add(op.assetId);
+        if (swap(k)) swapped++;
+        else {
+          plan.broll.splice(k, 1);
+          removed++;
+        }
+      }
+      if (dropOpen) delete plan.coldOpen;
+      const what = op.op === "swap-shot" ? "one shot" : `every shot from ${labelOf(op.assetId)}`;
+      changes.push(`Swapped ${what}${removed ? ` (${removed} left uncovered: no other clip to use)` : ""}${dropOpen ? "; dropped the opening shot that used it" : ""}`.replace(/Swapped (.*?) \(/, swapped ? "Swapped $1 (" : "Removed $1 ("));
+      continue;
+    }
+    if (op.op === "cover-moment") {
+      const ex = plan.excerpts.find((e) => e.id === op.excerptId);
+      if (!ex) {
+        errors.push(`Excerpt ${op.excerptId} is not in this version.`);
+        continue;
+      }
+      const exLen = ex.sourceOut - ex.sourceIn;
+      // Return to the speaker for the last 0.8 s, as the first cut does, and never cover less than 1.5 s.
+      const from = Math.max(0, Math.min(op.offsetSec, exLen - 0.8 - 1.5));
+      const to = Math.min(exLen - 0.8, from + op.lengthSec);
+      if (to - from < 1.5) {
+        errors.push("That moment is too close to the end of the sentence to cover. Cut or trim the sentence instead.");
+        continue;
+      }
+      const mine = plan.broll.filter((b) => b.supportsExcerptId === ex.id);
+      // Shots already overlapping the moment give way to the new one.
+      const overlaps = (b: (typeof mine)[number]) => (b.offsetSec ?? 0) < to && (b.offsetSec ?? 0) + (b.sourceOut - b.sourceIn) > from;
+      const others = plan.broll.filter((b) => b.supportsExcerptId !== ex.id);
+      const keep = mine.filter((b) => !overlaps(b));
+      const uses = (aid: string) => plan.broll.filter((x) => x.assetId === aid).length;
+      const pick = supportAssets.filter((a) => !banned.has(a.id) && a.durationSec >= 1.5).sort((x, y) => uses(x.id) - uses(y.id))[0];
+      if (!pick) {
+        errors.push("There's no other footage in this story to cover that moment with.");
+        continue;
+      }
+      const L = Math.min(to - from, pick.durationSec);
+      const start = Math.min((uses(pick.id) * 4.5) % Math.max(0.001, pick.durationSec - L), Math.max(0, pick.durationSec - L));
+      const added = { id: `b${plan.broll.length + 1}x`, assetId: pick.id, sourceIn: Math.round(start * 1000) / 1000, sourceOut: Math.round((start + L) * 1000) / 1000, supportsExcerptId: ex.id, offsetSec: Math.round(from * 1000) / 1000, purpose: "Covered by the editor", framing: "fill" as const, focusX: 0.5, focusY: 0.5, natSound: true };
+      const sorted = [...keep, added].sort((a, b) => (a.offsetSec ?? 0) - (b.offsetSec ?? 0));
+      plan.broll = [...others, ...sorted];
+      changes.push(`Covered ${from.toFixed(1)}–${to.toFixed(1)} s of “${short(ex.transcript)}” with ${labelOf(pick.id)}`);
+      continue;
+    }
     const exIdx = "excerptId" in op ? plan.excerpts.findIndex((e) => e.id === op.excerptId) : -1;
     const ex = exIdx >= 0 ? plan.excerpts[exIdx]! : undefined;
     if ("excerptId" in op && !ex) {
