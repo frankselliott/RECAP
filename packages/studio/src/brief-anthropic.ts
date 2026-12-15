@@ -39,6 +39,7 @@ export class AnthropicBriefGenerator implements BriefGenerator {
       req.interviewSubjects ? `Possible interview subjects: ${req.interviewSubjects}` : "",
       req.sensitivities ? `Sensitivities: ${req.sensitivities}` : "",
       req.outputs?.length ? `Outputs wanted (list only these in proposedOutputs): ${req.outputs.join(", ")}` : "",
+      req.storyLanguage ? `Language of the finished story: ${req.storyLanguage}. Write the brief in English for the editor; any voiceover script in that language.` : "",
       req.voiceover ? "Voiceover wanted: write the voiceover field (a short opening read over pictures and a one-line closing), using only facts given here." : "No voiceover: leave the voiceover field out.",
       req.music ? "Music wanted: the film has a music bed under it; mention it in proposedOutputs." : "",
       req.storyIdea ? `Kind of story: ${req.storyIdea}` : "",

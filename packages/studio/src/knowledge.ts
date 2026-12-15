@@ -59,6 +59,8 @@ export interface OrganisationProfile {
   countryLocal: string;
   /** The language people are most likely to speak on camera. */
   language: { code: string; name: string; local: string };
+  /** Languages the finished story can be made in, the organisation's own first. */
+  storyLanguages: Array<{ code: string; name: string; local: string }>;
   city: string;
   website?: string;
   oneLine: string;
@@ -94,6 +96,10 @@ export const ORGANISATIONS: OrganisationProfile[] = [
     country: "Vietnam",
     countryLocal: "Việt Nam",
     language: { code: "vi", name: "Vietnamese", local: "Tiếng Việt" },
+    storyLanguages: [
+      { code: "vi", name: "Vietnamese", local: "Tiếng Việt" },
+      { code: "en", name: "English", local: "English" },
+    ],
     city: "Ho Chi Minh City",
     website: "https://www.stride.vn",
     oneLine: "Finances rooftop solar and batteries for Vietnamese homes and small businesses, so they pay a small amount up front and the rest over time.",
@@ -167,6 +173,10 @@ export const ORGANISATIONS: OrganisationProfile[] = [
     country: "Bangladesh",
     countryLocal: "বাংলাদেশ",
     language: { code: "bn", name: "Bangla", local: "বাংলা" },
+    storyLanguages: [
+      { code: "bn", name: "Bangla", local: "বাংলা" },
+      { code: "en", name: "English", local: "English" },
+    ],
     city: "Dhaka",
     oneLine: "Partner in a Bangladesh renewable energy programme spanning utility-scale solar, factory rooftops, solar irrigation and local manufacturing.",
     knownChips: ["500 MW utility-scale solar", "150 MW rooftop solar", "Solar irrigation", "US$652M est. value"],

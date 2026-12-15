@@ -14,6 +14,7 @@ import { detectOpeningGraphic } from "./slate.js";
 import { transcribeCached, type Transcriber, type Transcript } from "./transcribe.js";
 import type { FitChecker, FitResult } from "./fit.js";
 import { validateEdl } from "./validate.js";
+import { languageLabel, type Translator } from "./translate.js";
 
 /**
  * The automatic first-cut job: check → normalise → transcribe → select →
@@ -53,6 +54,9 @@ export interface FirstCutOptions {
   minSpeechSec?: number;
   /** Checks the interview is about this story before cutting. "no" holds the cut unless overridden. */
   fit?: { checker: FitChecker; organisation?: string; featuring?: string[]; override?: boolean };
+  /** Language of the finished story. Captions in another language are machine-translated into it (marked for checking). */
+  captionLanguage?: string;
+  translator?: Translator;
   /** The brief's voiceover script, used for captions if a recording can't be transcribed. */
   voiceoverScript?: { opening?: string; closing?: string };
 }
@@ -71,6 +75,8 @@ export interface FirstCutReport {
   verification: VerificationItem[];
   /** Interview openings that were skipped because they looked like a title card, slate or black. */
   openingSkipped: Array<{ id: string; untilSec: number; reason: "black" | "title-card" }>;
+  /** Language of the captions, and how many were machine-translated (each must be checked by a fluent speaker). */
+  captions?: { language: string; translated: number; translator?: string; note?: string };
   /** Voiceover lines and music used in the cut, and any sound file that couldn't be used. */
   sound?: { voiceover: Array<{ id: string; part: "opening" | "closing"; seconds: number; captions: "transcript" | "script" }>; music?: { id: string }; skipped: Array<{ id: string; reason: string }> };
   /** Whether the interview matches the brief, and whether an editor chose to cut it anyway. */
@@ -185,9 +191,11 @@ export async function runFirstCut(o: FirstCutOptions): Promise<FirstCutReport> {
       usedRanges: planned.plan.excerpts.map((e) => ({ assetId: e.assetId, start: e.sourceIn, end: e.sourceOut })),
     });
 
+    const cache = new Map<string, string>();
     // 6. Render each output from the same plan (the EDL is re-laid for each frame size).
     for (const out of outputs) {
       const edl = assemble({ ...planned.plan, output: { ...planned.plan.output, width: out.width, height: out.height } });
+      await translateCaptions(edl, o, report, cache);
       const v = validateEdl(edl);
       if (!v.ok) throw new PlanningError(`The assembled edit failed validation: ${v.issues.map((i) => `${i.path}: ${i.message}`).join("; ")}`);
       const dir = join(outRoot, out.name);
@@ -276,4 +284,46 @@ async function addSound(o: FirstCutOptions, root: string, plan: PlanResult["plan
     plan.music = { assetId: music.asset.id, sourceIn: 0, gainDb: -18, duckDb: -10 };
     report.sound.music = { id: music.up.id };
   }
+}
+
+/**
+ * Captions in the story's language. Lines spoken in another language are translated (once, shared by
+ * every frame size) and marked as machine translations. Without a translator, or if translation fails,
+ * the captions stay as spoken and the report says so: nothing is published in a language nobody wrote.
+ */
+export async function translateCaptions(edl: ReturnType<typeof assemble>, o: FirstCutOptions, report: FirstCutReport, cache: Map<string, string>) {
+  const target = o.captionLanguage;
+  if (!target) return;
+  const langOf = new Map(edl.tracks.dialogue.map((d) => [d.id, d.language]));
+  const captions = edl.captions ?? [];
+  const foreign = captions.filter((c) => (langOf.get(c.dialogueId) ?? target) !== target);
+  report.captions = { language: target, translated: 0 };
+  if (!foreign.length) return;
+  if (!o.translator) {
+    report.captions = { language: foreign.length === captions.length ? (langOf.get(foreign[0]!.dialogueId) ?? target) : target, translated: 0, note: `Captions are in the language spoken on camera, not ${languageLabel(target)}: no translation service is set up. Translate them before publishing.` };
+    return;
+  }
+  const byLang = new Map<string, string[]>();
+  for (const c of foreign) {
+    const from = langOf.get(c.dialogueId)!;
+    if (cache.has(`${from}|${c.text}`)) continue;
+    byLang.set(from, [...(byLang.get(from) ?? []), c.text]);
+  }
+  try {
+    for (const [from, texts] of byLang) {
+      const uniq = [...new Set(texts)];
+      const out = await o.translator.translate(uniq, from, target);
+      uniq.forEach((t, i) => cache.set(`${from}|${t}`, out[i]!));
+    }
+  } catch (e) {
+    report.captions = { language: langOf.get(foreign[0]!.dialogueId) ?? target, translated: 0, note: `Captions could not be translated (${e instanceof Error ? e.message : String(e)}). They are in the language spoken on camera; translate them before publishing.` };
+    return;
+  }
+  for (const c of foreign) {
+    const t = cache.get(`${langOf.get(c.dialogueId)}|${c.text}`);
+    if (!t) continue;
+    c.text = t.length > 200 ? `${t.slice(0, 199)}…` : t;
+    c.translation = { language: target, machine: true };
+  }
+  report.captions = { language: target, translated: foreign.length, translator: o.translator.name, note: `${foreign.length} caption${foreign.length === 1 ? " was" : "s were"} machine-translated into ${languageLabel(target)}. A fluent speaker must check them against the film before sign-off.` };
 }

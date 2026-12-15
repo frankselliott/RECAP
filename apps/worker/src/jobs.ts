@@ -25,6 +25,9 @@ import {
   type Planner,
   type UploadedFile,
   probe as probeMedia,
+  AnthropicTranslator,
+  FakeTranslator,
+  type Translator,
 } from "@studio/engine";
 import { fetchMusicLink } from "./music-link.js";
 
@@ -112,6 +115,15 @@ function plannerFromEnv(): Planner {
   return has && e.PLANNER !== "rule-based" ? new FallbackPlanner(new AnthropicPlanner(), new RuleBasedPlanner(), (m) => console.warn(`[worker] ${m}`)) : new RuleBasedPlanner();
 }
 
+function translatorFromEnv(): Translator | undefined {
+  const e = process.env;
+  if (e.TRANSLATOR === "fake") return new FakeTranslator(); // local end-to-end tests only
+  const has = !!(e.ANTHROPIC_API_KEY || e.ANTHROPIC_AUTH_TOKEN || (e.ANTHROPIC_FEDERATION_RULE_ID && e.ANTHROPIC_ORGANIZATION_ID));
+  return has && e.PLANNER !== "rule-based" && e.TRANSLATOR !== "off" ? new AnthropicTranslator() : undefined;
+}
+
+const LANGUAGE_NAMES: Record<string, string> = { en: "English", vi: "Vietnamese", bn: "Bangla" };
+
 function fitCheckerFromEnv(): FitChecker {
   const e = process.env;
   const has = !!(e.ANTHROPIC_API_KEY || e.ANTHROPIC_AUTH_TOKEN || (e.ANTHROPIC_FEDERATION_RULE_ID && e.ANTHROPIC_ORGANIZATION_ID));
@@ -153,7 +165,7 @@ export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { 
       illustrative: !!story.illustrative,
     });
   }
-  const req = story.request as { whatIsHappening: string; audience: string; desiredOutcome: string; knownFacts?: string; sensitivities?: string; language?: string; interviewLanguage?: string; products?: Array<{ name: string }>; voiceover?: boolean; music?: boolean };
+  const req = story.request as { whatIsHappening: string; audience: string; desiredOutcome: string; knownFacts?: string; sensitivities?: string; language?: string; interviewLanguage?: string; products?: Array<{ name: string }>; voiceover?: boolean; music?: boolean; storyLanguage?: string };
   // Music from a link, when nobody uploaded a file. A link that can't be used doesn't stop the cut.
   const soundNotes: string[] = [];
   if (req.music && story.music_url && !uploads.some((u) => u.role === "music")) {
@@ -184,6 +196,8 @@ export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { 
     fit: { checker: fitCheckerFromEnv(), ...(assocCta?.name ? { organisation: assocCta.name.replace(/\s*\((fictional|illustrative)\)$/i, "") } : {}), ...(req.products?.length ? { featuring: req.products.map((p) => p.name) } : {}), override: !!job.payload.allowMismatch },
     ...(story.illustrative ? { disclosure: "Illustrative demonstration" } : {}),
     ...(voScript ? { voiceoverScript: voScript } : {}),
+    ...(req.storyLanguage ? { captionLanguage: req.storyLanguage } : {}),
+    ...(req.storyLanguage && translatorFromEnv() ? { translator: translatorFromEnv()! } : {}),
   });
   if (soundNotes.length) {
     report.sound ??= { voiceover: [], skipped: [] };
@@ -348,6 +362,28 @@ export async function packageJob(sb: SupabaseClient, cfg: WorkerConfig, job: { i
   if (wanted.has("article")) await writeFile(join(root, "written-story.md"), writtenStory(writeup));
   if (wanted.has("social")) await writeFile(join(root, "social-copy.md"), socialCopyMarkdown(writeup));
   if (wanted.has("release")) await writeFile(join(root, "media-release.md"), mediaRelease(writeup));
+  // A story made in another language gets each written piece in that language too, marked as a machine
+  // translation to check; the English drafts stay alongside. Without a translator the package says so.
+  const storyLanguage = (story.request as { storyLanguage?: string } | null)?.storyLanguage;
+  const languageNotes: string[] = [];
+  if (storyLanguage && storyLanguage !== "en" && written.length) {
+    const tr = translatorFromEnv();
+    const langName = LANGUAGE_NAMES[storyLanguage] ?? storyLanguage;
+    if (!tr) languageNotes.push(`The written pieces are drafts in English. This story is in ${langName}: translate them before posting.`);
+    else {
+      for (const name of [...written]) {
+        try {
+          const [text] = await tr.translate([await readFile(join(root, name), "utf8")], "en", storyLanguage);
+          const out = name.replace(/\.md$/, `.${storyLanguage}.md`);
+          await writeFile(join(root, out), `> Machine translation into ${langName} of ${name}. A fluent speaker must check it, and every quote against the film, before posting.\n\n${text}\n`);
+          written.push(out);
+        } catch {
+          languageNotes.push(`${name} couldn't be translated into ${langName}. Translate it before posting.`);
+        }
+      }
+    }
+  }
+  if (languageNotes.length) await writeFile(join(root, "story.md"), `${md}\n\n## Language\n${languageNotes.map((n) => `- ${n}`).join("\n")}\n`);
   const record = {
     story: { id: story.id, title: story.title, association: assocName, illustrative: story.illustrative },
     render: { id: render.id, version: render.version, method: render.method },

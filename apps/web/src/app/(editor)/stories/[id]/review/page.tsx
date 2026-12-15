@@ -267,7 +267,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
       </main>
     );
   const { data: render } = await sb.from("renders").select("id, version, method, report, created_at").eq("id", state.renderId).single();
-  const rep = render!.report as { status: string; files?: Record<string, string>; disclosure?: string; planner?: { planner: string; model?: string; editorNotes: string[]; centralQuestion: string; angle: string }; fit?: { fits: string; reason: string; checker: string; overridden?: boolean } };
+  const rep = render!.report as { status: string; files?: Record<string, string>; disclosure?: string; planner?: { planner: string; model?: string; editorNotes: string[]; centralQuestion: string; angle: string }; fit?: { fits: string; reason: string; checker: string; overridden?: boolean }; captions?: { language: string; translated: number; note?: string } };
   if (rep.status !== "rendered")
     return (
       <main className={box}>
@@ -339,6 +339,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
         {(revising || story.status === "first-cut-running") && <p role="status" className="mt-3 border-l-4 border-green-500 bg-card p-3 text-sm">Making {renderedCount > 0 ? `version ${renderedCount + 1}` : "the first cut"} from the same footage. It usually takes about two minutes; this page updates when it is ready, and sign-off starts again for it.</p>}
         {(revising || story.status === "first-cut-running") && <AutoRefresh />}
         {error && <p role="alert" data-testid="page-error" className="mt-3 rounded bg-alert-soft p-3 text-sm text-alert">{error}</p>}
+        {rep.captions?.note && <p className="mt-3 border-l-4 border-ochre bg-ochre-soft p-3 text-sm" data-testid="caption-language">{rep.captions.note}</p>}
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
