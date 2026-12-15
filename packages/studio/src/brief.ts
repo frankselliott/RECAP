@@ -37,6 +37,8 @@ export const StoryRequestSchema = z.object({
   existingFootage: z.string().max(2000).optional(),
   interviewSubjects: z.string().max(1000).optional(),
   language: z.string().default("en"),
+  /** Language of the finished story (captions and written outputs), chosen per story from the organisation's languages. */
+  storyLanguage: z.string().regex(/^[a-z]{2,3}$/).optional(),
   /** Language people will most likely speak on camera (ISO code), when it isn't the brief's language. */
   interviewLanguage: z.string().max(8).optional(),
   sensitivities: z.string().max(2000).optional(),
@@ -218,6 +220,8 @@ export class TemplateBriefGenerator implements BriefGenerator {
       followUpQuestions: req.interviewSubjects ? [] : ["Who is the best person to interview, and have they agreed?"],
     };
     if (req.associationNotes) brief.safetyAndPermissions.push(`From earlier stories with this association: ${req.associationNotes}`);
+    if (req.storyLanguage) brief.proposedOutputs.unshift(`Finished story in ${languageName(req.storyLanguage)}: captions${req.outputs?.some((o) => o !== "video") ? " and written pieces" : ""} in ${languageName(req.storyLanguage)}`);
+    if (req.storyLanguage && req.interviewLanguage && req.storyLanguage !== req.interviewLanguage) uncertainties.push(`People will speak ${languageName(req.interviewLanguage)} but the story is in ${languageName(req.storyLanguage)}: captions and quotes will be machine-translated and must be checked by a fluent speaker before publication.`);
     if (req.voiceover) brief.proposedOutputs.push("Voiceover: a short narrated opening and closing, recorded from the script in this brief");
     if (req.music) brief.proposedOutputs.push("Music under the film, quieter whenever someone speaks (music you have the right to use)");
     return { brief: withVoiceover(BriefSchema.parse(brief), req), generator: this.name };
@@ -240,7 +244,7 @@ export function voiceoverScript(req: StoryRequest): NonNullable<Brief["voiceover
       "Read it slowly and plainly: about two and a half words a second.",
       "Record each part as its own file, somewhere quiet, with the phone a hand's width from your mouth.",
       "Change any words that don't sound like you, but check every fact before recording.",
-      ...(req.interviewLanguage && req.interviewLanguage !== (req.language ?? "en") ? [`If the film is in ${languageName(req.interviewLanguage)}, record the voiceover in ${languageName(req.interviewLanguage)} too.`] : []),
+      ...((req.storyLanguage ?? req.interviewLanguage) && (req.storyLanguage ?? req.interviewLanguage) !== "en" ? [`Record the voiceover in ${languageName((req.storyLanguage ?? req.interviewLanguage)!)}, the language of the finished story.`] : []),
     ],
   };
 }

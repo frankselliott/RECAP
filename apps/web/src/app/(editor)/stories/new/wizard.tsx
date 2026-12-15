@@ -101,6 +101,7 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
   const [customDraft, setCustomDraft] = useState("");
   const [capture, setCapture] = useState<Capture | null>(null);
   const [lang, setLang] = useState<string>("");
+  const [storyLang, setStoryLang] = useState<string>("");
   const [q, setQ] = useState(0);
   const [answers, setAnswers] = useState<Answers | null>(null);
   const [touched, setTouched] = useState<Set<QKey>>(new Set());
@@ -130,6 +131,7 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
     if (key !== orgKey) {
       setProducts([]);
       setLang(o.language.code);
+      setStoryLang(o.storyLanguages[0]?.code ?? o.language.code);
       reset();
     }
     setOrgKey(key);
@@ -155,8 +157,10 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
   const ready = missing.length === 0;
   const payload =
     org && a && capture && role && idea
-      ? JSON.stringify({ idempotencyKey, role, headline: headline.trim() || undefined, organisation: org.key, outputs, voiceover: outputs.includes("video") && voiceover, music: outputs.includes("video") && music, idea, products, custom: customAll, capture, interviewLanguage: lang || org.language.code, answers: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v.trim() || undefined])) })
+      ? JSON.stringify({ idempotencyKey, role, headline: headline.trim() || undefined, organisation: org.key, outputs, voiceover: outputs.includes("video") && voiceover, music: outputs.includes("video") && music, idea, products, custom: customAll, capture, interviewLanguage: lang || org.language.code, storyLanguage: storyLang || org.storyLanguages[0]?.code, answers: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v.trim() || undefined])) })
       : "";
+  const storyLangObj = org?.storyLanguages.find((l) => l.code === (storyLang || org.storyLanguages[0]?.code));
+  const storyLangName = storyLangObj ? `${storyLangObj.name}${storyLangObj.local !== storyLangObj.name ? ` (${storyLangObj.local})` : ""}` : "";
   const langLabel = org ? (lang === "en" ? "English" : `${org.language.name} (${org.language.local})`) : "";
   const extras = outputs.includes("video") ? [voiceover && "voiceover", music && "music"].filter(Boolean) : [];
   const outNames = outputOpts.filter((o) => outputs.includes(o.id)).map((o) => (o.id === "video" && extras.length ? `${o.name} with ${extras.join(" and ")}` : o.name));
@@ -260,6 +264,17 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
                 );
               })}
             </ul>
+            <fieldset className="mt-6" data-testid="story-language">
+              <legend className="font-semibold">Language of the finished story</legend>
+              <p className="text-sm text-ink-soft">Captions{outputs.some((x) => x !== "video") ? " and written pieces" : ""} come out in this language. If people speak another language on camera, the captions are translated and marked for a fluent speaker to check.</p>
+              <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Language of the finished story">
+                {org.storyLanguages.map((l) => (
+                  <button key={l.code} type="button" role="radio" aria-checked={(storyLang || org.storyLanguages[0]?.code) === l.code} onClick={() => setStoryLang(l.code)} className={`border px-4 py-2 text-sm ${(storyLang || org.storyLanguages[0]?.code) === l.code ? "border-green-500 bg-card font-semibold outline outline-2 -outline-offset-2 outline-green-500" : "border-line bg-card hover:bg-paper"}`} data-testid={`story-lang-${l.code}`}>
+                    {l.name}{l.local !== l.name && <span lang={l.code}> · {l.local}</span>}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
             <div className="mt-6 flex gap-3">
               <Back onClick={() => setStep(1)} />
               <Primary disabled={!outputs.length} onClick={() => setStep(3)}>Next: the story</Primary>
@@ -442,6 +457,7 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
                 ["Acting as", member ? "A member organisation" : "RECAP team", 0],
                 ["Organisation", org.name, 1],
                 ["Create", outNames.join(", "), 2],
+                ["Story language", storyLangName, 2],
                 ["Kind of story", `${ideaObj?.name ?? ""}${picked.length ? `, featuring ${picked.map((p) => p.name).join(", ")}` : ""}`, 3],
                 ["Filming", `${capture ? CAPTURE_LABEL[capture] : ""}, in ${langLabel}`, 4],
                 ...QUESTIONS.map((qq, i) => [qq.q.replace(/\?$/, ""), a[qq.key] || (qq.required ? "Missing" : "Skipped"), Q + i / 100] as const),
@@ -475,6 +491,7 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
           <Row label="Acting as" value={role ? (member ? "Member" : "RECAP team") : undefined} />
           <Row label="Organisation" value={org?.name} />
           <Row label="Create" value={org && step >= 2 && outNames.length ? outNames.join(", ") : undefined} />
+          <Row label="Language" value={org && step >= 2 ? storyLangObj?.name : undefined} />
           <Row label="Story" value={ideaObj?.name} />
           <Row label="Filming" value={capture ? `${CAPTURE_LABEL[capture]}${org ? `, ${lang === "en" ? "English" : org.language.name}` : ""}` : undefined} />
           <Row label="Answers" value={a && step >= Q ? `${QUESTIONS.filter((qq) => a[qq.key]).length} of ${QUESTIONS.length}${unconfirmed ? `, ${unconfirmed} suggested` : ""}` : undefined} />

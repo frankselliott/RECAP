@@ -21,6 +21,7 @@ const Flow = z.object({
   // Written-in things to feature that aren't in the organisation's profile.
   custom: z.array(z.string().trim().min(2).max(80)).max(3).default([]),
   interviewLanguage: z.string().regex(/^[a-z]{2,3}$/),
+  storyLanguage: z.string().regex(/^[a-z]{2,3}$/).optional(),
   capture: z.enum(["guided-phone", "film-crew", "existing-material"]),
   answers: z.object({
     story: z.string().trim().min(10).max(2000),
@@ -67,6 +68,8 @@ export async function createFromFlow(form: FormData) {
   const idea = STORY_IDEAS.find((x) => x.id === f.idea);
   if (!idea) redirect("/stories/new?error=" + encodeURIComponent("Pick the kind of story."));
   const interviewLanguage = [org.language.code, "en"].includes(f.interviewLanguage) ? f.interviewLanguage : org.language.code;
+  // The story is made in one of the organisation's own languages; anything else falls back to its first.
+  const storyLanguage = org.storyLanguages.some((l) => l.code === f.storyLanguage) ? f.storyLanguage! : org.storyLanguages[0]!.code;
 
   const existing = async () => (await sb.from("stories").select("id").eq("created_by", user.id).eq("idempotency_key", f.idempotencyKey).maybeSingle()).data;
   const before = await existing();
@@ -106,6 +109,7 @@ export async function createFromFlow(form: FormData) {
     ...(f.outputs.includes("video") && f.music ? { music: true } : {}),
     storyIdea: idea.name,
     interviewLanguage,
+    storyLanguage,
   });
   if (!parsed.success) redirect("/stories/new?error=" + encodeURIComponent("Some answers are too short or too long. Check them and try again."));
   const req = parsed.data;

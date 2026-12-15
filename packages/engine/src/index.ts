@@ -20,3 +20,4 @@ export * from "./canva-content.js";
 export * from "./revise.js";
 export * from "./fit.js";
 export * from "./slate.js";
+export * from "./translate.js";

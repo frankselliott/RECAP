@@ -277,7 +277,8 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
   const step = nextStep({ id, status: story.status, nextAction: story.next_action, hasCut: latestRendered, missing, held: !!fitHold, ownFootage: story.capture_method === "existing-material" });
   const editorDraft = !approved;
   const hasOwnFootage = story.capture_method === "existing-material";
-  const req = story.request as { organisation?: string; country?: string } | null;
+  const req = story.request as { organisation?: string; country?: string; storyLanguage?: string } | null;
+  const storyLanguageName = req?.storyLanguage ? (ORGANISATIONS.flatMap((o) => o.storyLanguages).find((l) => l.code === req.storyLanguage)?.name ?? req.storyLanguage) : undefined;
   const country = req?.country ?? ORGANISATIONS.find((o) => o.key === req?.organisation || assocName.startsWith(o.name))?.country;
   // Held attempts made no film, so they don't count as versions: the first film is "First cut".
   const renderedCount = (renders ?? []).filter((r) => (r.report as { status?: string }).status === "rendered").length;
@@ -521,7 +522,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
     <main className="mx-auto max-w-4xl space-y-6">
       <header>
         <p className="font-mono text-xs uppercase tracking-[0.12em] text-ink-soft" data-testid="kicker">
-          Story {id.slice(0, 4).toUpperCase()}{country ? ` · ${country}` : ""} · {assocName}{story.illustrative ? " · illustrative" : ""}
+          Story {id.slice(0, 4).toUpperCase()}{country ? ` · ${country}` : ""}{storyLanguageName ? ` · in ${storyLanguageName}` : ""} · {assocName}{story.illustrative ? " · illustrative" : ""}
         </p>
         <h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">{story.title}</h1>
         <p className="mt-2 font-mono text-xs text-ink-soft" data-testid="stats-line">{stats.join(" · ")}</p>
