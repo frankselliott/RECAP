@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { buildAss, buildSrt } from "./ass.js";
 import { probe, type ProbeInfo } from "./probe.js";
@@ -16,6 +16,8 @@ export interface RenderOptions {
   fontsDir?: string;
   /** x264 preset; "veryfast" for previews, "medium" for deliverables. */
   preset?: "ultrafast" | "veryfast" | "fast" | "medium" | "slow";
+  /** Render video clips one at a time first (default), so memory doesn't grow with the number of clips. */
+  segmented?: boolean;
   crf?: number;
   timeoutMs?: number;
 }
@@ -52,52 +54,101 @@ export function edlHash(edl: Edl): string {
  * exact command can be unit tested and recorded. Arguments are passed directly
  * to the binary; no shell is involved.
  */
-export function buildFfmpegArgs(edl: Edl, opts: RenderOptions, files: { ass: string; out: string; fontsDir?: string }) {
+/**
+ * Thread limits for a render. FFMPEG_THREADS (default 2) caps each decoder; the encoder and
+ * filter graph get twice that. Keeps a film with many clips inside a 1 GB container.
+ */
+export function ffmpegThreads(env: Record<string, string | undefined> = process.env) {
+  const n = Math.max(1, Math.min(16, Math.floor(Number(env.FFMPEG_THREADS ?? 2)) || 2));
+  return { decode: n, encode: n * 2, filter: n * 2 };
+}
+
+type VideoClip = Edl["tracks"]["video"][number];
+const sortedVideo = (edl: Edl) => [...edl.tracks.video].sort((a, b) => a.timelineStart - b.timelineStart);
+
+/** The input arguments for one video clip, or none for a plain brand-colour card. */
+function clipSource(edl: Edl, clip: VideoClip, opts: RenderOptions): { input?: string[] } {
+  if (!clip.assetId) return {};
+  const asset = edl.assets.find((a) => a.id === clip.assetId)!;
+  const path = safePath(opts.mediaRoot, asset.path);
+  const len = clip.timelineEnd - clip.timelineStart;
+  return asset.kind === "still" || asset.kind === "graphic"
+    ? { input: ["-loop", "1", "-framerate", String(edl.output.fps), "-t", f3(len), "-i", path] }
+    : { input: ["-ss", f3(clip.sourceIn), "-t", f3(len), "-i", path] };
+}
+
+/** Filters that turn input `idx` into exactly one clip's frames at the output size, labelled `label`. */
+function clipFilters(edl: Edl, clip: VideoClip, idx: number, label: string): string[] {
+  const { width: W, height: H, fps } = edl.output;
+  const len = clip.timelineEnd - clip.timelineStart;
+  if (!clip.assetId) return [`color=c=${hex(edl.brand.colours.background)}:s=${W}x${H}:r=${fps}:d=${f3(len)},setsar=1,format=yuv420p[${label}]`];
+  const norm = `fps=${fps},setsar=1,format=yuv420p,trim=duration=${f3(len)},setpts=PTS-STARTPTS`;
+  if (clip.framing === "fill") {
+    const x = `(iw-${W})*${clip.focusX}`;
+    const y = `(ih-${H})*${clip.focusY}`;
+    return [`[${idx}:v]scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H}:${x}:${y},${norm}[${label}]`];
+  }
+  // Fit: keep the whole frame, fill the remainder with a soft, dimmed version of itself.
+  return [
+    `[${idx}:v]split=2[${label}bg][${label}fg]`,
+    `[${label}bg]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=20:2,eq=brightness=-0.12[${label}bgb]`,
+    `[${label}fg]scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=lanczos[${label}fgs]`,
+    `[${label}bgb][${label}fgs]overlay=(W-w)/2:(H-h)/2,${norm}[${label}]`,
+  ];
+}
+
+/**
+ * Render one video clip on its own, near-lossless, for the segmented render. One decoder and one
+ * encoder at a time keeps a long film inside a small container.
+ */
+export function buildSegmentArgs(edl: Edl, clip: VideoClip, opts: RenderOptions, out: string): string[] {
+  const threads = ffmpegThreads();
+  const src = clipSource(edl, clip, opts);
+  const args = ["-hide_banner", "-y", "-v", "error", "-nostdin"];
+  if (src.input) args.push("-threads", String(threads.decode), ...src.input);
+  args.push(
+    "-filter_complex", clipFilters(edl, clip, 0, "v").join(";"),
+    "-map", "[v]", "-an",
+    "-c:v", "libx264", "-threads", String(threads.encode), "-preset", "ultrafast", "-crf", "12",
+    "-pix_fmt", "yuv420p", "-r", String(edl.output.fps),
+    "-t", f3(clip.timelineEnd - clip.timelineStart),
+    out,
+  );
+  return args;
+}
+
+export function buildFfmpegArgs(edl: Edl, opts: RenderOptions, files: { ass: string; out: string; fontsDir?: string; segmentList?: string }) {
   const { width: W, height: H, fps } = edl.output;
   const D = edl.durationSec;
   const assets = new Map(edl.assets.map((a) => [a.id, a]));
   const args: string[] = ["-hide_banner", "-y", "-v", "error", "-nostdin"];
   const filters: string[] = [];
   let inputIndex = 0;
+  // Every clip is its own decoder. Left to choose, FFmpeg gives each one a thread (and frame buffers)
+  // per CPU it can see, and on a big shared host that is dozens: one film then needs gigabytes.
+  const threads = ffmpegThreads();
   const addInput = (inputArgs: string[]) => {
-    args.push(...inputArgs);
+    args.push("-threads", String(threads.decode), ...inputArgs);
     return inputIndex++;
   };
 
   // ---- video track ----------------------------------------------------------
-  const vLabels: string[] = [];
-  const video = [...edl.tracks.video].sort((a, b) => a.timelineStart - b.timelineStart);
-  video.forEach((clip, i) => {
-    const len = clip.timelineEnd - clip.timelineStart;
-    const label = `v${i}`;
-    if (!clip.assetId) {
-      filters.push(`color=c=${hex(edl.brand.colours.background)}:s=${W}x${H}:r=${fps}:d=${f3(len)},setsar=1,format=yuv420p[${label}]`);
+  const video = sortedVideo(edl);
+  if (files.segmentList) {
+    // Clips were rendered one at a time beforehand (renderEdl does this): one decoder here, not one per clip.
+    const idx = addInput(["-f", "concat", "-safe", "0", "-i", files.segmentList]);
+    filters.push(`[${idx}:v]fps=${fps},setsar=1,format=yuv420p,setpts=PTS-STARTPTS[vcat]`);
+  } else {
+    const vLabels: string[] = [];
+    video.forEach((clip, i) => {
+      const label = `v${i}`;
+      const src = clipSource(edl, clip, opts);
+      const idx = src.input ? addInput(src.input) : -1;
+      filters.push(...clipFilters(edl, clip, idx, label));
       vLabels.push(label);
-      return;
-    }
-    const asset = assets.get(clip.assetId)!;
-    const path = safePath(opts.mediaRoot, asset.path);
-    const idx =
-      asset.kind === "still" || asset.kind === "graphic"
-        ? addInput(["-loop", "1", "-framerate", String(fps), "-t", f3(len), "-i", path])
-        : addInput(["-ss", f3(clip.sourceIn), "-t", f3(len), "-i", path]);
-    const norm = `fps=${fps},setsar=1,format=yuv420p,trim=duration=${f3(len)},setpts=PTS-STARTPTS`;
-    if (clip.framing === "fill") {
-      const x = `(iw-${W})*${clip.focusX}`;
-      const y = `(ih-${H})*${clip.focusY}`;
-      filters.push(`[${idx}:v]scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H}:${x}:${y},${norm}[${label}]`);
-    } else {
-      // Fit: keep the whole frame, fill the remainder with a soft, dimmed version of itself.
-      filters.push(
-        `[${idx}:v]split=2[${label}bg][${label}fg]`,
-        `[${label}bg]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=20:2,eq=brightness=-0.12[${label}bgb]`,
-        `[${label}fg]scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=lanczos[${label}fgs]`,
-        `[${label}bgb][${label}fgs]overlay=(W-w)/2:(H-h)/2,${norm}[${label}]`,
-      );
-    }
-    vLabels.push(label);
-  });
-  filters.push(`${vLabels.map((l) => `[${l}]`).join("")}concat=n=${vLabels.length}:v=1:a=0[vcat]`);
+    });
+    filters.push(`${vLabels.map((l) => `[${l}]`).join("")}concat=n=${vLabels.length}:v=1:a=0[vcat]`);
+  }
 
   // Logo on brand cards only: restrained branding.
   let vHead = "vcat";
@@ -163,7 +214,9 @@ export function buildFfmpegArgs(edl: Edl, opts: RenderOptions, files: { ass: str
     "-filter_complex", filters.join(";\n"),
     "-map", "[vout]",
     "-map", "[aout]",
+    "-filter_complex_threads", String(threads.filter),
     "-c:v", "libx264",
+    "-threads", String(threads.encode),
     "-preset", opts.preset ?? "medium",
     "-crf", String(opts.crf ?? 20),
     "-pix_fmt", "yuv420p",
@@ -198,11 +251,26 @@ export async function renderEdl(input: unknown, opts: RenderOptions): Promise<Re
   await writeFile(srtPath, buildSrt(edl.captions), "utf8");
 
   const fontsRel = opts.fontsDir ? relative(opts.outDir, resolve(opts.fontsDir)) || "." : undefined;
-  const args = buildFfmpegArgs(edl, opts, { ass: assName, out: `${videoName}.part.mp4`, fontsDir: fontsRel });
+  // Video clips first, one at a time, then one pass that adds sound, captions and the logo.
+  let segmentList: string | undefined;
+  if (opts.segmented !== false) {
+    const segDir = join(opts.outDir, `${base}.segments`);
+    await mkdir(segDir, { recursive: true });
+    const names: string[] = [];
+    for (const [i, clip] of sortedVideo(edl).entries()) {
+      const name = `${String(i).padStart(3, "0")}.mp4`;
+      await runOk(FFMPEG, buildSegmentArgs(edl, clip, opts, join(segDir, name)), { timeoutMs: opts.timeoutMs ?? 20 * 60_000 });
+      names.push(name);
+    }
+    await writeFile(join(segDir, "list.txt"), names.map((n) => `file '${n}'`).join("\n") + "\n", "utf8");
+    segmentList = relative(opts.outDir, join(segDir, "list.txt"));
+  }
+  const args = buildFfmpegArgs(edl, opts, { ass: assName, out: `${videoName}.part.mp4`, fontsDir: fontsRel, segmentList });
   // Run inside outDir so the subtitle filter only ever sees simple relative names.
   await runOk(FFMPEG, args, { cwd: opts.outDir, timeoutMs: opts.timeoutMs ?? 20 * 60_000 });
   const videoPath = join(opts.outDir, videoName);
   await rename(`${videoPath}.part.mp4`, videoPath);
+  if (segmentList) await rm(join(opts.outDir, `${base}.segments`), { recursive: true, force: true });
   const info = await probe(videoPath);
   const elapsedMs = Date.now() - started;
   const manifestPath = join(opts.outDir, `${base}.manifest.json`);
