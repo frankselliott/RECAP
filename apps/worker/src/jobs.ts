@@ -192,6 +192,8 @@ export async function firstCutJob(sb: SupabaseClient, cfg: WorkerConfig, job: { 
   const held = report.status === "needs-material" && report.fit?.fits === "no" && !report.fit.overridden;
   const next = report.status === "rendered" ? "Review the first cut" : held ? "Check the interview: it doesn't seem to match the story" : report.needs.join(" ") || report.error || "Check the first-cut report";
   await sb.from("stories").update({ status, next_action: next.slice(0, 300), updated_at: new Date().toISOString() }).eq("id", story.id);
+  // Everything worth keeping is now in storage; the local render files would otherwise fill the worker's disk.
+  await rm(join(cfg.workDir, "renders", job.id), { recursive: true, force: true });
   return { status: report.status, files };
 }
 
@@ -323,5 +325,6 @@ export async function packageJob(sb: SupabaseClient, cfg: WorkerConfig, job: { i
   await objectStore(sb).put(key, await readFile(zipPath), "application/zip");
   await sb.from("packages").insert({ story_id: story.id, render_id: render.id, storage_path: key, manifest: record });
   await sb.from("stories").update({ status: "packaged", next_action: "Download the publication package", updated_at: new Date().toISOString() }).eq("id", story.id);
+  await rm(dir, { recursive: true, force: true });
   return { package: key, files: [...included, "story.md", "written-story.md", "social-copy.md", "approval-record.json"] };
 }

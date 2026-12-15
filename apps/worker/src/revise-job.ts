@@ -5,7 +5,7 @@
  * The new version gets its own approvals (earlier approvals do not carry over).
  */
 import { objectStore } from "@studio/core/storage";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { applyRevision, assemble, normalise, produceBranded, renderEdl, validateEdl, type Asset, type Edl, type EditorialPlan } from "@studio/engine";
@@ -107,5 +107,6 @@ export async function reviseJob(sb: SupabaseClient, cfg: WorkerConfig, job: { id
   if (facts?.length) await sb.from("verification_items").insert(facts.map((f) => ({ ...f, story_id: story.id, render_id: render.id })));
   await sb.from("jobs").insert({ kind: "canva", story_id: story.id, dedupe_key: `canva:${render.id}`, payload: { renderId: render.id } });
   await sb.from("stories").update({ status: "first-cut-ready", next_action: `Review version ${render.version} (revised)`, updated_at: new Date().toISOString() }).eq("id", story.id);
+  await rm(outDir, { recursive: true, force: true }); // uploaded above; keep the worker's disk clear
   return { ok: true, version: render.version, changes: r.changes };
 }
