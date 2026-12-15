@@ -55,7 +55,7 @@ export interface SampleSnapshot {
 
 /**
  * What each received file is, which shot it fills, and the drawing that stands in for it in the
- * sketched film. The film's pictures are original sketches, so no footage is credited.
+ * sample film. The drawings are original; the stills under them are credited in BACKGROUNDS.
  */
 export const RECEIVED: Array<{ file: string; shot: string; what: string; scene: string }> = [
   { file: "rafiqul-interview.mp4", shot: "Interview (waist up)", what: "The interview: seven questions, answered in his own words", scene: "interview" },
@@ -66,9 +66,16 @@ export const RECEIVED: Array<{ file: string; shot: string; what: string; scene: 
   { file: "farmers-harvest.mp4", shot: "Surroundings", what: "A farmer carrying the harvest", scene: "harvest" },
 ];
 
+/** The real places under the drawings: stills from openly licensed films, with no recognisable people. */
+export const BACKGROUNDS: Array<{ used: string; source: string; url: string; author: string; licence: string; where: string }> = [
+  { used: "Rice fields and the road", source: "Cinematic BANGLADESH in 4K - DJI Mini 2 - Part 1", url: "https://commons.wikimedia.org/wiki/File:Cinematic_BANGLADESH_in_4K_-_DJI_Mini_2_-_Part_1.webm", author: "Nishaan Ahmed", licence: "CC BY 3.0", where: "Bangladesh." },
+  { used: "The tube well, trough, path and the pump close-up", source: "Video of a tube-well in Chugawan village, Moga, Punjab, India", url: "https://commons.wikimedia.org/wiki/File:Video_of_a_tube-well_in_Chugawan_village,_Moga_tehsil,_Moga_district,_Punjab,_India,_19_April_2023.webm", author: "MaplesyrupSushi", licence: "CC BY-SA 4.0", where: "India, standing in for Bangladesh." },
+  { used: "The solar panels from above", source: "Agrivoltaics pilot plant at Heggelbach Farm in Germany 01", url: "https://commons.wikimedia.org/wiki/File:Agrivoltaics_pilot_plant_at_Heggelbach_Farm_in_Germany_01.webm", author: "Tobi Kellner", licence: "CC0", where: "Germany, standing in for Bangladesh." },
+];
+
 /** What the editor would deal with before approving this cut. */
-export const REVIEW_NOTES: Array<{ at: number | null; note: string; action: string }> = [
-  { at: 29, note: "“Three months” of training is a figure the brief didn't include.", action: "Confirm it with the association before approval, or cut it." },
+export const REVIEW_NOTES: Array<{ at: number | null; words?: string; note: string; action: string }> = [
+  { at: 29, words: "three months", note: "“Three months” of training is a figure the brief didn't include.", action: "Confirm it with the association before approval, or cut it." },
   { at: 3, note: "His name and role on screen come from the contributor's form.", action: "Check the spelling with him before approval." },
   { at: null, note: "Captions are made from the recording.", action: "Read them against the sound; fix any word in the caption editor." },
 ];
@@ -86,3 +93,11 @@ export async function loadSample(): Promise<SampleSnapshot | null> {
 
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 export const PURPOSE: Record<string, string> = { opening: "Opening", context: "Before", challenge: "Challenge", explanation: "The work", outcome: "What changed", advice: "Advice", evidence: "Evidence" };
+
+/** When a note names words, find them in the cut, so the time stays right when the film is re-cut. */
+export function noteAt(s: SampleSnapshot, n: { at: number | null; words?: string }): number | null {
+  if (!n.words) return n.at;
+  const e = s.cut.excerpts.find((x) => x.text.includes(n.words!));
+  if (!e) return n.at;
+  return Math.floor(e.filmAt + (e.text.indexOf(n.words) / e.text.length) * e.lengthSec);
+}

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { socialCopy, writtenStory } from "@studio/core";
 import { btnPrimary, btnSecondary, kicker } from "@/components/public-chrome";
 import { SamplePlayer, SeekTo } from "@/components/sample-player";
-import { clock, loadSample, PURPOSE, RECEIVED, REVIEW_NOTES, sampleFile } from "@/lib/sample";
+import { clock, loadSample, PURPOSE, RECEIVED, REVIEW_NOTES, sampleFile, BACKGROUNDS, noteAt } from "@/lib/sample";
 
 export const metadata: Metadata = { title: "Sample story: the technicians keeping Bangladesh's solar pumps running" };
 export const dynamic = "force-static";
@@ -47,7 +47,7 @@ export default async function SampleStory() {
             ))}
           </ol>
           <p className="mt-4 max-w-3xl border-l-4 border-ochre pl-3 text-sm" data-testid="sample-disclosure">
-            <strong>A sketched sample.</strong> The technician is fictional and his voice is synthetic. The pictures are drawings standing in for the clips a contributor would film. The brief, the choice of answers, the cut, captions and drafts are Story Studio&apos;s own work. SPD Energy hasn&apos;t reviewed it.
+            <strong>A sketched sample.</strong> The technician is fictional and his voice is synthetic. The pictures are drawings over stills of real places, standing in for the clips a contributor would film; some of those places are in India and Germany, not Bangladesh. The brief, the choice of answers, the cut, captions and drafts are Story Studio&apos;s own work. SPD Energy hasn&apos;t reviewed it.
           </p>
           <nav aria-label="On this page" className="mt-5 flex flex-wrap gap-x-5 gap-y-1 text-sm">
             <a href="#film" className="underline">The first cut</a>
@@ -74,7 +74,7 @@ export default async function SampleStory() {
         <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
           <h2 id="sent-h" className="text-2xl font-bold tracking-tight">What the association sent</h2>
           <p className="mt-1 max-w-3xl text-ink-soft">
-            One person with a phone and a link. {essentialIn} of {essentialAll} essential shots and {shotsIn} of {s.shotStatus.length} shots on the list arrived, as {s.files.length} files. Here is each one, as drawn in the sketched film.
+            One person with a phone and a link. {essentialIn} of {essentialAll} essential shots and {shotsIn} of {s.shotStatus.length} shots on the list arrived, as {s.files.length} files. Here is each one, as drawn in the sample film.
           </p>
           <ul className="mt-6 grid grid-cols-2 gap-x-4 gap-y-6 lg:grid-cols-3" data-testid="received-files">
             {RECEIVED.filter((r) => s.files.includes(r.file)).map((r) => {
@@ -172,7 +172,7 @@ export default async function SampleStory() {
               { org: "Regional Clean Power Alliance (fictional)", bg: "#FBF1E8", ink: "#542C56" },
             ].map((b) => (
               <figure key={b.org} className="aspect-[4/5] max-w-sm" style={{ background: b.bg, color: b.ink }}>
-                <div className="h-[38%]" style={{ background: b.ink }} />
+                <img src={sampleFile("sketch-interview.jpg")} alt="" className="h-[38%] w-full object-cover" style={{ borderBottom: `6px solid ${b.ink}` }} />
                 <blockquote className="p-5">
                   <p className="text-3xl font-bold leading-none" aria-hidden="true">&ldquo;</p>
                   <p className="mt-1 text-lg font-bold leading-snug">{c.excerpts.find((e) => e.purpose === "advice")?.text ?? c.excerpts[0]?.text}</p>
@@ -191,7 +191,7 @@ export default async function SampleStory() {
           <h2 id="editor-h" className="text-2xl font-bold tracking-tight">What the editor decides</h2>
           <p className="mt-1 max-w-3xl text-ink-soft">Nothing leaves Story Studio until an editor and the association have both approved it. This first cut is waiting on the editor, who would deal with these first:</p>
           <ol className="mt-5 divide-y divide-line border-y border-line" data-testid="review-notes">
-            {REVIEW_NOTES.map((n, i) => (
+            {REVIEW_NOTES.map((n0, i) => ({ ...n0, at: noteAt(s, n0) })).map((n, i) => (
               <li key={i} className="grid gap-x-4 gap-y-1 py-3 sm:grid-cols-[5rem_1fr_1fr]">
                 <span>{n.at != null ? <SeekTo at={n.at}>{clock(n.at)}</SeekTo> : <span className="text-sm text-ink-soft">Whole film</span>}</span>
                 <span className="text-sm">{n.note}</span>
@@ -227,7 +227,14 @@ export default async function SampleStory() {
         </div>
         <details id="how-made" className="mt-10 scroll-mt-4 border-t border-line pt-4 text-sm">
           <summary className="cursor-pointer font-semibold">How this sample was made</summary>
-          <p className="mt-2 max-w-3xl text-ink-soft">The brief, interview questions, shot list and editor notes come from a run of Story Studio on the open demo. The interview is a synthetic voice reading the answers of a fictional technician. The drawings were made for this page, one for each shot on the list. Story Studio&apos;s own editor chose and ordered the answers, laid the drawings over them, and added the captions, his name and the closing card, in landscape and vertical. When a real story is filmed, the association&apos;s clips take the place of the drawings.</p>
+          <p className="mt-2 max-w-3xl text-ink-soft">The brief, interview questions, shot list and editor notes come from a run of Story Studio on the open demo. The interview is a synthetic voice (Piper, the &ldquo;joe&rdquo; voice, trained on a public-domain CC0 dataset) reading the answers of a fictional technician. The drawings were made for this page, one for each shot on the list, and are drawn over stills from openly licensed footage. Nobody in the film is photographed. Story Studio&apos;s own editor chose and ordered the answers, laid the drawings over them, and added the captions, his name and the closing card, in landscape and vertical. When a real story is filmed, the association&apos;s clips take the place of the drawings.</p>
+          <h4 className="mt-4 font-semibold">Background stills</h4>
+          <ul className="mt-1 max-w-3xl list-disc space-y-1 pl-5 text-ink-soft" data-testid="credits">
+            {BACKGROUNDS.map((b) => (
+              <li key={b.source}>{b.used}: <a className="underline" href={b.url}>{b.source}</a>, {b.author}, {b.licence}. {b.where}</li>
+            ))}
+          </ul>
+          <p className="mt-2 max-w-3xl text-ink-soft">Because some backgrounds are CC BY-SA, the sample film is shared under CC BY-SA 4.0.</p>
         </details>
       </section>
     </article>

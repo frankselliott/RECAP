@@ -519,7 +519,7 @@ function Row({ label, value }: { label: string; value?: string }) {
   return (
     <li className="flex justify-between gap-3 py-2">
       <span className="text-ink-soft">{label}</span>
-      <span className={`text-right ${value ? "" : "text-ochre-ink"}`}>{value ?? "Not yet"}</span>
+      <span className={`text-right ${value ? "" : "text-ink-soft"}`}>{value ?? "To do"}</span>
     </li>
   );
 }

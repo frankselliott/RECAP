@@ -3,8 +3,9 @@
  * original synthetic interview voice, and Story Studio's own assembler and renderer for the cut,
  * captions, name and end card. Nothing here is presented as real footage.
  *
- *   python3 scripts/studio/sketch/scenes.py <work> && node scripts/studio/sketch/frames.cjs <work>
- *   scripts/studio/sketch/make-clips.sh <work> <voice.m4a>
+ *   node scripts/studio/sketch/draw.cjs <work>           (rough.js drawings over <work>/bg stills)
+ *   python3 scripts/studio/sketch/voice.py <work>        (Piper voice track + offsets.json)
+ *   scripts/studio/sketch/make-clips.sh <work> <work>/voice/voice.wav
  *   npx tsx scripts/studio/build-sketch-sample.ts <work>
  *
  * Writes the web copies, poster and stills to apps/web/public/sample/solar-pump-technicians and
@@ -13,7 +14,7 @@
  * <work>/media must hold interview.mp4 (sketch + voice) and the b-roll scenes; see sketch/make-clips.sh.
  */
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assemble, probe, renderEdl, type Asset, type EditorialPlan } from "../../packages/engine/src/index.js";
 import snapshot from "../../apps/web/public/sample/solar-pump-technicians/snapshot.json" with { type: "json" };
@@ -37,11 +38,13 @@ for (const [id, kind, label] of SCENES) {
 }
 
 const purpose = (p: string) => (p === "advice" ? "practical-advice" : p) as "opening";
+// Where each answer sits in the voice track (written by sketch/voice.py).
+const voiceAt = JSON.parse(readFileSync(join(work, "voice", "offsets.json"), "utf8")) as Array<{ n: number; in: number; out: number }>;
 const ex = snapshot.cut.excerpts.map((e) => ({
   id: `ex${e.n}`,
   assetId: "interview",
-  sourceIn: Math.max(0, e.filmAt - 0.05),
-  sourceOut: e.filmAt + e.lengthSec,
+  sourceIn: Math.max(0, voiceAt.find((v) => v.n === e.n)!.in - 0.05),
+  sourceOut: voiceAt.find((v) => v.n === e.n)!.out + 0.1,
   purpose: purpose(e.purpose),
   transcript: e.text,
   language: "en",
@@ -87,7 +90,7 @@ const plan: EditorialPlan = {
   excerpts: ex,
   broll,
   endCard: { title: snapshot.cut.endCard.title ?? "Solar pumps need trained local technicians.", subtitle: snapshot.cut.endCard.subtitle ?? undefined },
-  disclosure: "Sketched sample · fictional technician · synthetic voice",
+  disclosure: "Sketched sample · fictional technician · synthetic voice · backgrounds: openly licensed stills",
 };
 
 const OUT = "apps/web/public/sample/solar-pump-technicians";

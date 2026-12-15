@@ -25,7 +25,10 @@ export default async function EditorLayout({ children }: { children: React.React
           </div>
           <div className="ml-auto flex min-w-0 items-center gap-3 sm:order-last">
             {env.openDemo ? (
-              <span className="text-night-300" data-testid="open-demo-badge" title="No sign-in. Everyone shares one demo account.">Open demo</span>
+              <>
+                <Link href="/sample" className="text-white/80 underline-offset-4 hover:text-white hover:underline">Sample story</Link>
+                <span className="text-night-300" data-testid="open-demo-badge" title="No sign-in. Everyone shares one demo account.">Open demo</span>
+              </>
             ) : (
               <>
                 <span className="hidden max-w-[14rem] truncate text-night-300 sm:inline" title={user.email ?? undefined}>{user.email}</span>
