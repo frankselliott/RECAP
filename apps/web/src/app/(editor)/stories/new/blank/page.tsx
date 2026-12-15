@@ -5,10 +5,12 @@ import { FORMATS } from "@studio/engine";
 import { StoryRequestSchema } from "@studio/core";
 import { briefGenerator } from "@/lib/briefgen";
 import { requireUser } from "@/lib/supabase/server";
+import { openDemoStoryCapReached } from "@/lib/open-demo";
 
 async function createStory(form: FormData) {
   "use server";
   const { sb, user } = await requireUser();
+  if (await openDemoStoryCapReached()) redirect("/stories/new/blank?error=" + encodeURIComponent("The open demo has made all the stories it allows today."));
   const assocId = String(form.get("associationId"));
   // A repeat submit (double click, back and resubmit) opens the story the first submit made.
   const key = String(form.get("idempotencyKey") ?? "");

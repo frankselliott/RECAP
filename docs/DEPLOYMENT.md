@@ -140,12 +140,47 @@ The worker is a long-running poller, so it needs an always-on container, not a s
    | `RESEND_API_KEY`, `NOTIFY_FROM`, `APP_URL` | optional. With them, editors get an email when a first cut is ready or something needs attention, and association reviewers when it's their turn to sign off. Without them the notices only appear on the "This week" page |
 
    No OpenAI key yet? Add `WITH_LOCAL_ASR=true` and `TRANSCRIPTION_PROVIDER=local-whisper`. Railway passes variables to the build as build arguments, so the image then includes Whisper (bigger and slower).
-4. Settings: no public networking (the worker makes outbound calls only). Restart policy: Always. Resources: at least 2 vCPU and 4 GB RAM. First cuts render one clip at a time with FFmpeg capped at `FFMPEG_THREADS` (default 2) threads per decoder, so a film peaks around 0.5 GB; without the cap FFmpeg sizes itself to every CPU on the host and a first cut needed over 3 GB.
+4. Settings: no public networking (the worker makes outbound calls only). Restart policy: Always. Resources: at least 2 vCPU and 4 GB RAM. First cuts render one clip at a time with FFmpeg capped at `FFMPEG_THREADS` (default 2) threads per decoder, so a film peaks around 0.5 GB; without the cap FFmpeg sizes itself to every CPU on the host and a first cut needed over 3 GB. Each film is also capped at `RENDER_MAX_BYTES` (default 22 MB, or 80 MB with `STORAGE_DRIVER=r2`, so both films fit one package under the Free plan's 50 MB object limit) by a video bitrate ceiling; raise it with a larger storage limit.
 5. Deploy, then check the logs for the worker's start line. Within a minute the editor header should say "Processing online" (the worker writes a heartbeat every 30 seconds). A story's "Check footage" job should finish within a minute of an upload.
 
 `GET /api/health` on the web app returns 200 with `{database, processing, waitingJobs, oldestWaitingMinutes}` while the worker is alive, and 503 when the database can't be reached or no worker has been seen for three minutes. Point an uptime monitor at it.
 
 Fly.io works the same way with `fly launch --dockerfile apps/worker/Dockerfile --no-public-ips` and `fly secrets set` for the keys.
+
+## Storage on Cloudflare R2
+
+Supabase Free refuses any file over 50 MB. With `STORAGE_DRIVER=r2`, footage, films and packages go to a private Cloudflare R2 bucket instead. Browsers only ever get short-lived signed links, made on the server. Phone uploads go straight from the phone to R2 in 8 MB parts, so a dropped connection resumes. Files saved before the switch still open from Supabase. The database stays on Supabase.
+
+1. Bucket: `story-studio-media` (private; leave public access off).
+2. Cloudflare dashboard > R2 > Manage API tokens > Create API token: permission "Object Read & Write", apply to the `story-studio-media` bucket only. Keep the Access Key ID and Secret Access Key, and note the Account ID shown on the R2 overview page. The secret is shown once; don't paste it anywhere but steps 4 and 5.
+3. Bucket > Settings > CORS policy, so phones can send parts straight to R2 (use your site's address):
+   ```json
+   [{ "AllowedOrigins": ["https://story-studio-khaki.vercel.app"], "AllowedMethods": ["PUT", "GET", "HEAD"], "AllowedHeaders": ["content-type"], "ExposeHeaders": ["ETag"], "MaxAgeSeconds": 3600 }]
+   ```
+4. Vercel > Settings > Environment Variables (Production): `STORAGE_DRIVER=r2`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (mark it Sensitive), `R2_BUCKET=story-studio-media`. Raise `MAX_UPLOAD_BYTES`, for example `2147483648` (2 GB). Redeploy.
+5. Railway worker > Variables: the same five `STORAGE_DRIVER`/`R2_*` values. Redeploy.
+
+`npx tsx scripts/studio/e2e-r2.ts` checks the whole path against a local S3 stand-in (see its header).
+
+## Open demo (no sign-in)
+
+With `OPEN_DEMO=1` the site opens on "RECAP team or a member organisation" and every visitor is signed in, on the server, as one shared demo account. Visitors can make stories, send filming links, upload and review, but only inside the demo organisations.
+
+1. In Supabase (Authentication > Users > Add user), create the demo user yourself with a long random password. Copy its user id.
+2. Apply migration `20261215010000_open_demo_scope.sql` (`npx supabase db push --remote`).
+3. `npm run open-demo-account:hosted -- <user-id>`. This makes the account a RECAP editor limited to the illustrative organisations from the new-story flow. It never creates users.
+4. In Vercel, set `OPEN_DEMO=1`, `OPEN_DEMO_EMAIL` and `OPEN_DEMO_PASSWORD` (server only, never `NEXT_PUBLIC_`). Optional: `OPEN_DEMO_STORIES_PER_DAY` (default 20) and `MAX_FILES_PER_STORY` (for example 12). Redeploy.
+5. On the Railway worker, set `WORKER_DAILY_CUT_CAP` (for example 20). Past that number of first cuts and revisions in a UTC day, jobs wait until the next day.
+
+What contains it:
+- Row-level security is the boundary, because a visitor holds the demo session token. The scoped account sees and edits only its organisations, can't change organisation settings or brands, and can't delete anything (restrictive policies).
+- Daily caps on new stories (web) and on first cuts and revisions (worker). Uploads stay under `MAX_UPLOAD_BYTES`.
+- Canva connect and settings are closed, and no Canva jobs are queued from the demo.
+
+What it doesn't contain:
+- Visitors share one account, so anything one visitor adds is visible to the others.
+- Notification emails still go to RECAP editors (and to an organisation's reviewer emails, which visitors can't change). Leave `RESEND_API_KEY` unset on the worker if that's unwanted.
+- Supabase limits password sign-ins per IP, and every new visitor is one sign-in from Vercel. Fine for a demo, not for heavy traffic.
 
 ## Before anyone outside the team uses it
 

@@ -1,3 +1,5 @@
+import { refuseInOpenDemo } from "@/lib/open-demo";
+import { store } from "@/lib/storage";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { canvaStatus } from "@studio/core";
@@ -18,6 +20,7 @@ async function saveDetails(form: FormData) {
   "use server";
   const { sb, user } = await requireUser();
   const id = String(form.get("id"));
+  refuseInOpenDemo(`/settings/associations/${id}`, "open-demo");
   if (!(await actorFor(user)).recapEditor) redirect(`/settings/associations/${id}?error=permission`);
   const text = (k: string, max = 300) => String(form.get(k) ?? "").trim().slice(0, max) || null;
   const emails = String(form.get("reviewer_emails") ?? "").split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
@@ -38,6 +41,7 @@ async function saveBrand(form: FormData) {
   "use server";
   const { sb, user } = await requireUser();
   const id = String(form.get("id"));
+  refuseInOpenDemo(`/settings/associations/${id}`, "open-demo");
   if (!(await actorFor(user)).recapEditor) redirect(`/settings/associations/${id}?error=permission`);
   const { data: cur } = await sb.from("brand_profiles").select("profile, version").eq("association_id", id).order("version", { ascending: false }).limit(1).maybeSingle();
   const { data: assoc } = await sb.from("associations").select("name").eq("id", id).single();
@@ -57,7 +61,7 @@ async function saveBrand(form: FormData) {
     const isPng = bytes.length > 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
     if (!isPng || bytes.length > LOGO_MAX) redirect(`/settings/associations/${id}?error=logo`);
     logoPath = `${id}/brand/logo-v${version}.png`;
-    const { error: up } = await adminClient().storage.from("media").upload(logoPath, bytes, { contentType: "image/png", upsert: true });
+    const up = await store().put(logoPath, bytes, "image/png").then(() => null, (e: unknown) => e);
     if (up) redirect(`/settings/associations/${id}?error=logo`);
   }
   if (form.get("removeLogo") === "on") logoPath = undefined;
@@ -82,6 +86,7 @@ async function saveBrand(form: FormData) {
 
 const MESSAGES: Record<string, string> = {
   permission: "Only RECAP editors can change association settings.",
+  "open-demo": "Settings can't be changed in the open demo.",
   emails: "One of the reviewer emails doesn't look like an email address.",
   currency: "Use a three-letter currency code, such as AUD.",
   name: "The association needs a name.",

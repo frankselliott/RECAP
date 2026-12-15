@@ -96,7 +96,7 @@ async function signIn(ctx) {
   ok("no story has a blank next action");
 
   // Search and stage filter.
-  await p.goto(`${APP}/?q=${encodeURIComponent(title)}`);
+  await p.goto(`${APP}/week?q=${encodeURIComponent(title)}`);
   assert.equal(await p.locator("tbody tr").count(), 1);
   ok("search finds the story");
 
@@ -109,7 +109,7 @@ async function signIn(ctx) {
   // B6/C9: phone width.
   const phone = await b.newContext({ viewport: { width: 400, height: 800 }, storageState: await ctx.storageState() });
   const pp = await phone.newPage();
-  await pp.goto(APP + "/?view=all");
+  await pp.goto(APP + "/week?view=all");
   const card = pp.getByTestId("story-cards").locator("li").first();
   assert.ok(await card.isVisible());
   const box = await card.boundingBox();

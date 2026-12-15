@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { store } from "@/lib/storage";
 import { redirect } from "next/navigation";
 import { loadReviewState, recordDecision } from "@studio/core";
 import { ReviewPlayer } from "@/components/review-player";
@@ -60,8 +61,8 @@ export default async function FeaturedReview({ params, searchParams }: { params:
   const files = (render!.report as { files: Record<string, string> }).files;
   const urls = await signed(Object.values(files));
   const films = Object.entries(files).filter(([k]) => k.endsWith(".mp4")).sort(([a], [b]) => Number(b.startsWith("landscape")) - Number(a.startsWith("landscape"))).map(([k, p]) => ({ label: k.replace(".mp4", ""), url: urls[p]! }));
-  const { data: edlFile } = await sb.storage.from("media").download(files["edl.json"]!);
-  const lines = edlFile ? (JSON.parse(await edlFile.text()) as { tracks: { dialogue: Array<{ transcript: string; timelineStart: number }> } }).tracks.dialogue : [];
+  const edlFile = await store().get(files["edl.json"]!).catch(() => null);
+  const lines = edlFile ? (JSON.parse(new TextDecoder().decode(edlFile)) as { tracks: { dialogue: Array<{ transcript: string; timelineStart: number }> } }).tracks.dialogue : [];
   const decided = state.decisions["featured-org"];
   const superseded = state.latestRenderId !== ctx.renderId;
 

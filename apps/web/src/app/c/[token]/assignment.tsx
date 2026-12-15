@@ -80,7 +80,7 @@ export function ContributorAssignment(p: {
   const [submit, setSubmit] = useState<{ state: "idle" | "sending" | "started" | "missing" | "already"; missing?: string[] }>({ state: p.submittedAt && p.lastJobStatus ? "started" : "idle" });
   const [online, setOnline] = useState(true);
   const api = `/api/contributor/${p.token}`;
-  const active = useRef<Record<string, tus.Upload>>({});
+  const active = useRef<Record<string, { start: () => void }>>({});
 
   const refresh = useCallback(async () => {
     if (p.simulate) return;
@@ -151,6 +151,71 @@ export function ContributorAssignment(p: {
     [api, refresh],
   );
 
+  // R2: the file goes up in parts, three at a time, each to a short-lived signed URL. A part that
+  // fails is retried; Retry (or a later attempt) skips parts already stored.
+  const startParts = useCallback(
+    (file: File, mediaId: string, target: { uploadId: string; partSize: number }, requirementIds: string[]) => {
+      const set = (patch: Partial<Progress>) => setUploads((u) => ({ ...u, [mediaId]: { ...(u[mediaId] ?? { name: file.name, sent: 0, total: file.size, state: "uploading", requirementIds }), ...patch } }));
+      const count = Math.max(1, Math.ceil(file.size / target.partSize));
+      const sentByPart = new Map<number, number>();
+      const report = () => set({ sent: [...sentByPart.values()].reduce((t, n) => t + n, 0), total: file.size });
+      const sizeOf = (n: number) => Math.min(target.partSize, file.size - (n - 1) * target.partSize);
+      const urlsFor = async (numbers: number[]) => {
+        const r = await fetch(`${api}/uploads/${mediaId}/parts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uploadId: target.uploadId, partNumbers: numbers }) });
+        if (!r.ok) throw new Error(String(r.status));
+        return (await r.json()) as { urls?: Record<string, string>; done?: number[]; alreadyComplete?: boolean };
+      };
+      const put = (url: string, n: number) =>
+        new Promise<void>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("PUT", url);
+          xhr.upload.onprogress = (e) => { sentByPart.set(n, e.loaded); report(); };
+          xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(String(xhr.status))));
+          xhr.onerror = () => reject(new Error("network"));
+          xhr.send(file.slice((n - 1) * target.partSize, (n - 1) * target.partSize + sizeOf(n)));
+        });
+      const run = async () => {
+        set({ state: "uploading", message: undefined });
+        try {
+          const first = await urlsFor([]);
+          if (first.alreadyComplete) return set({ state: "done", sent: file.size });
+          const done = new Set(first.done ?? []);
+          for (const n of done) sentByPart.set(n, sizeOf(n));
+          report();
+          const queue = Array.from({ length: count }, (_, i) => i + 1).filter((n) => !done.has(n));
+          const worker = async () => {
+            for (let n = queue.shift(); n !== undefined; n = queue.shift()) {
+              for (let attempt = 0; ; attempt++) {
+                try {
+                  const { urls } = await urlsFor([n]); // a fresh URL each try, so a long stall never leaves an expired one
+                  if (urls?.[n]) await put(urls[n]!, n);
+                  break;
+                } catch (e) {
+                  sentByPart.set(n, 0);
+                  if (attempt >= 6) throw e;
+                  await new Promise((res) => setTimeout(res, [1000, 3000, 5000, 10000, 20000, 30000][attempt]));
+                }
+              }
+            }
+          };
+          await Promise.all([worker(), worker(), worker()]);
+          set({ state: "done", sent: file.size });
+          for (let i = 0; i < 5; i++) {
+            const r = await fetch(`${api}/uploads/${mediaId}/complete`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uploadId: target.uploadId }) });
+            if (r.ok) break;
+            await new Promise((res) => setTimeout(res, 1500));
+          }
+          refresh();
+        } catch {
+          set({ state: "error", message: "The upload stopped. It will continue from where it stopped when you tap Retry." });
+        }
+      };
+      active.current[mediaId] = { start: () => void run() };
+      void run();
+    },
+    [api, refresh],
+  );
+
   const simulateAdd = useCallback((files: FileList | File[], requirementIds: string[]) => {
     for (const file of Array.from(files)) {
       const id = `sim-${Math.random().toString(36).slice(2, 10)}`;
@@ -186,11 +251,12 @@ export function ContributorAssignment(p: {
           setUploads((u) => ({ ...u, [`err-${file.name}`]: { name: file.name, sent: 0, total: file.size, state: "error", message: j.error, requirementIds } }));
           continue;
         }
-        startTus(file, j.mediaId, j.upload, requirementIds);
+        if (j.upload?.kind === "parts") startParts(file, j.mediaId, j.upload, requirementIds);
+        else startTus(file, j.mediaId, j.upload, requirementIds);
       }
       refresh();
     },
-    [api, refresh, startTus, p.simulate, simulateAdd, p.maxUploadBytes],
+    [api, refresh, startTus, startParts, p.simulate, simulateAdd, p.maxUploadBytes],
   );
 
   const retry = (id: string) => active.current[id]?.start();

@@ -14,5 +14,5 @@ export async function POST(_req: Request, { params }: { params: Promise<{ token:
   if (m.status !== "uploading") return json({ alreadyComplete: true });
   const signed = await sb.storage.from("media").createSignedUploadUrl(m.storage_path, { upsert: true });
   if (signed.error) return fail("Could not resume the upload. Please try again.", 500);
-  return json({ upload: { endpoint: `${env.supabaseUrl}/storage/v1/upload/resumable/sign`, signature: signed.data.token, bucket: "media", objectName: m.storage_path, anonKey: env.supabaseAnonKey } });
+  return json({ upload: { kind: "tus", endpoint: `${env.supabaseUrl}/storage/v1/upload/resumable/sign`, signature: signed.data.token, bucket: "media", objectName: m.storage_path, anonKey: env.supabaseAnonKey } });
 }

@@ -10,6 +10,7 @@ const back = (q: string) => NextResponse.redirect(`${env.appUrl}/settings/canva?
 
 /** Canva OAuth callback: checks state, exchanges the code server-side, stores sealed tokens. */
 export async function GET(req: NextRequest) {
+  if (env.openDemo) return NextResponse.json({ error: "Canva can\'t be connected from the open demo." }, { status: 403 });
   const { data } = await (await userClient()).auth.getUser();
   if (!data.user || !(await actorFor(data.user)).recapEditor) return NextResponse.json({ error: "Only a RECAP editor can connect Canva." }, { status: 403 });
   const p = req.nextUrl.searchParams;

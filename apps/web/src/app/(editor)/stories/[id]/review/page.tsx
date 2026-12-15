@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { store } from "@/lib/storage";
 import { notFound, redirect } from "next/navigation";
 import { loadReviewState, recordDecision, resolveVerification, stagesFor, type Stage } from "@studio/core";
 import { applyRevision, type EditorialPlan, type RevisionOp } from "@studio/engine";
@@ -136,7 +137,7 @@ async function remakeCanva(form: FormData) {
   const { actor } = await guard(storyId);
   if (!actor.recapEditor) back(storyId, "?error=" + encodeURIComponent("Only a RECAP editor can remake the social cards."));
   const renderId = String(form.get("renderId"));
-  await adminClient().from("jobs").insert({ kind: "canva", story_id: storyId, dedupe_key: `canva:${renderId}:${Date.now()}`, payload: { renderId } });
+  if (!env.openDemo) await adminClient().from("jobs").insert({ kind: "canva", story_id: storyId, dedupe_key: `canva:${renderId}:${Date.now()}`, payload: { renderId } }); // Canva stays off in the open demo
   back(storyId);
 }
 
@@ -149,14 +150,14 @@ async function saveImpact(form: FormData) {
   if (!v("value") || !v("description") || !v("sourcePeriod")) back(storyId, "?error=" + encodeURIComponent("A figure needs its value, what it measures, and its source and period."));
   await adminClient().from("stories").update({ confirmed_impact: { heading: v("heading") || undefined, value: v("value"), description: v("description"), sourcePeriod: v("sourcePeriod"), confirmedBy: user.email ?? user.id, confirmedAt: new Date().toISOString() } }).eq("id", storyId);
   const renderId = String(form.get("renderId"));
-  await adminClient().from("jobs").insert({ kind: "canva", story_id: storyId, dedupe_key: `canva:${renderId}:${Date.now()}`, payload: { renderId } });
+  if (!env.openDemo) await adminClient().from("jobs").insert({ kind: "canva", story_id: storyId, dedupe_key: `canva:${renderId}:${Date.now()}`, payload: { renderId } }); // Canva stays off in the open demo
   back(storyId);
 }
 
 async function loadPlan(path: string | undefined): Promise<EditorialPlan | null> {
   if (!path) return null;
-  const { data } = await adminClient().storage.from("media").download(path);
-  return data ? (JSON.parse(await data.text()) as EditorialPlan) : null;
+  const data = await store().get(path).catch(() => null);
+  return data ? (JSON.parse(new TextDecoder().decode(data)) as EditorialPlan) : null;
 }
 
 /** Turn the revision form into typed changes, check them, then queue the render. */
@@ -216,7 +217,7 @@ async function saveSpeaker(form: FormData) {
     await adminClient().from("stories").update({ status: "first-cut-running", next_action: "Putting the speaker's name on screen" }).eq("id", storyId);
     back(storyId, "?revising=1");
   }
-  await adminClient().from("jobs").insert({ kind: "canva", story_id: storyId, dedupe_key: `canva:${renderId}:${Date.now()}`, payload: { renderId } });
+  if (!env.openDemo) await adminClient().from("jobs").insert({ kind: "canva", story_id: storyId, dedupe_key: `canva:${renderId}:${Date.now()}`, payload: { renderId } }); // Canva stays off in the open demo
   back(storyId);
 }
 
@@ -288,9 +289,9 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
   // Where each excerpt starts in the film, so a sentence in the transcript can jump the player there.
   const filmAt = new Map<string, number>();
   if (files["edl.json"]) {
-    const { data: edlBlob } = await adminClient().storage.from("media").download(files["edl.json"]);
+    const edlBlob = await store().get(files["edl.json"]).catch(() => null);
     if (edlBlob) {
-      const edl = JSON.parse(await edlBlob.text()) as { tracks?: { dialogue?: Array<{ id: string; timelineStart: number }> } };
+      const edl = JSON.parse(new TextDecoder().decode(edlBlob)) as { tracks?: { dialogue?: Array<{ id: string; timelineStart: number }> } };
       for (const d of edl.tracks?.dialogue ?? []) filmAt.set(d.id.replace(/^dl-/, ""), d.timelineStart);
     }
   }

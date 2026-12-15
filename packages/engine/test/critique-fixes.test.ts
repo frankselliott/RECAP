@@ -89,3 +89,22 @@ describe("opening graphics", () => {
     expect(parseOpening("", 12)).toBeNull();
   });
 });
+
+describe("film size cap", () => {
+  it("keeps a 93 s film's video bitrate low enough for a 22 MB file", async () => {
+    const { videoBitrateCap } = await import("../src/render.js");
+    const k = videoBitrateCap(93, {});
+    expect(((k + 160) * 1000 * 93) / 8).toBeLessThan(22 * 1024 * 1024);
+    expect(videoBitrateCap(5, {})).toBe(8000);
+    expect(videoBitrateCap(3000, {})).toBe(600);
+    expect(videoBitrateCap(60, { RENDER_MAX_BYTES: String(100 * 1024 * 1024) })).toBe(8000);
+  });
+});
+
+describe("film size cap on R2", () => {
+  it("allows sharper films when storage is R2", async () => {
+    const { videoBitrateCap } = await import("../src/render.js");
+    expect(videoBitrateCap(93, { STORAGE_DRIVER: "r2" })).toBeGreaterThan(videoBitrateCap(93, {}) * 3);
+    expect(((videoBitrateCap(93, { STORAGE_DRIVER: "r2" }) + 160) * 1000 * 93) / 8).toBeLessThan(80 * 1024 * 1024);
+  });
+});

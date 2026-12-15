@@ -1,4 +1,5 @@
 "use server";
+import { openDemoStoryCapReached } from "@/lib/open-demo";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { findOrganisation, knownFactsFor, OUTPUTS, STORY_IDEAS, StoryRequestSchema } from "@studio/core";
@@ -39,6 +40,7 @@ export async function createFromFlow(form: FormData) {
   const { sb, user } = await requireUser();
   const actor = await actorFor(user);
   if (!actor.recapEditor) redirect("/stories/new?error=" + encodeURIComponent("Only a RECAP editor can start a story."));
+  if (await openDemoStoryCapReached()) redirect("/stories/new?error=" + encodeURIComponent("The open demo has made all the stories it allows today. Try again tomorrow, or look at the stories already in progress."));
   let payload: unknown;
   try {
     payload = JSON.parse(String(form.get("payload") ?? ""));

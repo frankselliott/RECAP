@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { userClient } from "@/lib/supabase/server";
 import { CONCEPT_LINE, ConceptTag } from "@/components/concept";
+import { env } from "@/lib/env";
 
 async function signIn(form: FormData) {
   "use server";
@@ -12,6 +13,11 @@ async function signIn(form: FormData) {
 
 export default async function SignIn({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
+  // Open demo: the proxy has already signed the visitor in, so there is nothing to do here.
+  if (env.openDemo) {
+    const { data } = await (await userClient()).auth.getUser();
+    if (data.user) redirect("/");
+  }
   return (
     <main className="mx-auto grid max-w-4xl gap-12 px-6 py-16 md:grid-cols-[1fr_360px] md:py-24">
       <section>
@@ -27,6 +33,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
       </section>
       <section>
       <h2 className="text-2xl font-bold tracking-tight">Sign in</h2>
+      {env.openDemo && <p className="mt-2 text-sm text-alert" data-testid="open-demo-unavailable">The open demo account isn&apos;t available right now.</p>}
       <form action={signIn} className="mt-6 space-y-4">
         <label className="block text-sm">
           Email

@@ -58,6 +58,19 @@ export function edlHash(edl: Edl): string {
  * Thread limits for a render. FFMPEG_THREADS (default 2) caps each decoder; the encoder and
  * filter graph get twice that. Keeps a film with many clips inside a 1 GB container.
  */
+/**
+ * Highest video bitrate (kbit/s) that keeps a film of `durationSec` under RENDER_MAX_BYTES
+ * (default 22 MB, so both films and the extras fit one 50 MB package on Supabase Free; 80 MB on R2),
+ * after 160 kbit/s of audio and an 8 % margin. Never below 600 or above 8000.
+ */
+export function videoBitrateCap(durationSec: number, env: Record<string, string | undefined> = process.env): number {
+  // On R2 there's no 50 MB object cap, so films can be sharper; still small enough to start fast on a phone.
+  const fallback = (env.STORAGE_DRIVER === "r2" ? 80 : 22) * 1024 * 1024;
+  const maxBytes = Number(env.RENDER_MAX_BYTES ?? fallback) || fallback;
+  const kbps = Math.floor(((maxBytes * 8 * 0.92) / Math.max(1, durationSec) - 160_000) / 1000);
+  return Math.max(600, Math.min(8000, kbps));
+}
+
 export function ffmpegThreads(env: Record<string, string | undefined> = process.env) {
   const n = Math.max(1, Math.min(16, Math.floor(Number(env.FFMPEG_THREADS ?? 2)) || 2));
   return { decode: n, encode: n * 2, filter: n * 2 };
@@ -219,6 +232,11 @@ export function buildFfmpegArgs(edl: Edl, opts: RenderOptions, files: { ass: str
     "-threads", String(threads.encode),
     "-preset", opts.preset ?? "medium",
     "-crf", String(opts.crf ?? 20),
+    // Quality first (CRF), with a ceiling so the film fits the storage limit; see videoBitrateCap.
+    ...(() => {
+      const k = videoBitrateCap(D);
+      return ["-maxrate", `${k}k`, "-bufsize", `${k}k`];
+    })(),
     "-pix_fmt", "yuv420p",
     "-r", String(fps),
     "-c:a", "aac",

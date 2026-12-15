@@ -1,4 +1,5 @@
 import "server-only";
+import { store } from "./storage";
 import type { Actor } from "@studio/core";
 import { adminClient } from "./supabase/admin";
 import { hashToken, looksLikeToken } from "./tokens";
@@ -32,9 +33,7 @@ export async function resolveReviewLink(token: string): Promise<ReviewLinkContex
 
 /** Short-lived signed URLs for private files (never public links). */
 export async function signed(paths: string[], seconds = 900): Promise<Record<string, string>> {
-  if (!paths.length) return {};
-  const { data } = await adminClient().storage.from("media").createSignedUrls(paths, seconds);
-  return Object.fromEntries((data ?? []).filter((d) => d.signedUrl && d.path).map((d) => [d.path as string, d.signedUrl as string]));
+  return store().signedUrls(paths, seconds);
 }
 
 export const fmtTime = (s: number | null | undefined) => (s == null ? "" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`);

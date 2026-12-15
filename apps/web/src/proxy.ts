@@ -15,7 +15,14 @@ export async function proxy(request: NextRequest) {
       },
     },
   });
-  await sb.auth.getUser();
+  const { data } = await sb.auth.getUser();
+  // Open demo: a visitor without a session is signed in as the shared demo account, server side.
+  // The password never reaches the browser; only the usual session cookies do.
+  const creds = env.openDemo ? env.openDemoCredentials : null;
+  if (!data.user && creds) {
+    const { error } = await sb.auth.signInWithPassword(creds);
+    if (error) console.error(`[open-demo] sign-in failed: ${error.status ?? ""} ${error.code ?? ""}`.trim());
+  }
   return response;
 }
 
