@@ -79,7 +79,8 @@ const STALL_MS = Number(process.env.RENDER_STALL_MS ?? 180_000);
  * intermediates (up to about 4 MB a second of film at 1080p) plus the finished film.
  */
 async function checkDiskSpace(dir: string, edl: Edl) {
-  const needBytes = Math.round(edl.durationSec * 4 * 1024 * 1024) + 200 * 1024 * 1024;
+  // Video segments (about 4 MB/s) plus three float WAVs of the sound (about 0.4 MB/s each).
+  const needBytes = Math.round(edl.durationSec * 5.2 * 1024 * 1024) + 200 * 1024 * 1024;
   const fs = await statfs(dir).catch(() => null);
   if (!fs) return;
   const free = Number(fs.bavail) * Number(fs.bsize);
@@ -149,7 +150,116 @@ export function buildSegmentArgs(edl: Edl, clip: VideoClip, opts: RenderOptions,
   return args;
 }
 
-export function buildFfmpegArgs(edl: Edl, opts: RenderOptions, files: { ass: string; out: string; fontsDir?: string; segmentList?: string }) {
+// ---- sound layers ------------------------------------------------------------
+// Each layer is built as [silence][clip][silence] with the concat filter, so every
+// layer is exactly the film's length and positions are sample-accurate. (adelay +
+// amix proved unreliable in FFmpeg 6.1 when layers start late.)
+const AFMT = "aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo";
+const LOUDNESS = "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000";
+const silenceFilter = (dur: number, label: string) => `anullsrc=r=48000:cl=stereo,atrim=duration=${f3(dur)},${AFMT}[${label}]`;
+
+interface AudioLayer {
+  label: string;
+  what: string;
+  assetId: string;
+  sourceIn: number;
+  len: number;
+  startAt: number;
+  gainDb: number;
+  fadeIn: number;
+  fadeOut: number;
+}
+
+/** Every dialogue and natural-sound clip, as one layer each. */
+function audioLayers(edl: Edl): AudioLayer[] {
+  return [
+    // Very short fades remove clicks without audibly clipping words.
+    ...edl.tracks.dialogue.map((d, i) => {
+      const len = d.sourceOut - d.sourceIn;
+      return { label: `d${i}`, what: `dialogue ${i + 1}`, assetId: d.assetId, sourceIn: d.sourceIn, len, startAt: d.timelineStart, gainDb: d.gainDb, fadeIn: 0.012, fadeOut: 0.025 };
+    }),
+    ...edl.tracks.ambience.map((s, i) => {
+      const len = s.sourceOut - s.sourceIn;
+      return { label: `n${i}`, what: `natural sound ${i + 1}`, assetId: s.assetId, sourceIn: s.sourceIn, len, startAt: s.timelineStart, gainDb: s.gainDb, fadeIn: Math.min(0.4, len / 3), fadeOut: Math.min(0.6, len / 3) };
+    }),
+  ];
+}
+
+function layerInput(edl: Edl, layer: AudioLayer, opts: RenderOptions) {
+  const asset = edl.assets.find((a) => a.id === layer.assetId)!;
+  return ["-ss", f3(layer.sourceIn), "-t", f3(layer.len), "-i", safePath(opts.mediaRoot, asset.path)];
+}
+
+/** Filters that turn input `idx` into one full-length sound layer labelled `layer.label`. */
+function layerFilters(D: number, layer: AudioLayer, idx: number): string[] {
+  const { label, len, startAt } = layer;
+  const out: string[] = [];
+  const parts: string[] = [];
+  if (startAt > 0.0005) {
+    out.push(silenceFilter(startAt, `${label}pre`));
+    parts.push(`${label}pre`);
+  }
+  out.push(
+    `[${idx}:a]${AFMT},atrim=duration=${f3(len)},asetpts=PTS-STARTPTS,` +
+      `afade=t=in:d=${layer.fadeIn},afade=t=out:st=${f3(Math.max(0, len - layer.fadeOut))}:d=${layer.fadeOut},volume=${layer.gainDb}dB[${label}clip]`,
+  );
+  parts.push(`${label}clip`);
+  const rest = D - startAt - len;
+  if (rest > 0.0005) {
+    out.push(silenceFilter(rest, `${label}post`));
+    parts.push(`${label}post`);
+  }
+  // apad + atrim: the layer is exactly D long even if the source runs out early.
+  out.push(`${parts.map((p) => `[${p}]`).join("")}concat=n=${parts.length}:v=0:a=1,apad,atrim=duration=${f3(D)}[${label}]`);
+  return out;
+}
+
+/**
+ * Mix the sound in small steps, each its own FFmpeg run with at most two inputs read side by side:
+ * one run per layer (one source clip into a full-length layer), then one run adding it to the mix so far,
+ * then loudness. One big graph with a dozen inputs that start at different times could wait forever
+ * on the hosted worker (it stalled in the final pass with no CPU use).
+ */
+async function mixSound(edl: Edl, opts: RenderOptions, dir: string, base: string): Promise<string> {
+  const D = edl.durationSec;
+  const wav = ["-c:a", "pcm_f32le", "-ar", "48000", "-ac", "2"];
+  const step = async (what: string, args: string[]) => {
+    const t0 = Date.now();
+    await runOk(FFMPEG, ["-hide_banner", "-y", "-v", "error", "-nostdin", "-progress", "pipe:1", "-nostats", ...args], {
+      cwd: dir,
+      timeoutMs: opts.timeoutMs ?? stepTimeout(edl),
+      stallMs: STALL_MS,
+    }).catch((e: Error) => {
+      throw new Error(`${base} ${what}: ${e.message}`);
+    });
+    if (process.env.RENDER_LOG) console.log(`[render] ${base} ${what} ${Date.now() - t0} ms`);
+  };
+  let mix = "mix-0.wav";
+  await step("sound bed", ["-f", "lavfi", "-i", `anullsrc=r=48000:cl=stereo`, "-t", f3(D), ...wav, mix]);
+  const layers = audioLayers(edl);
+  for (const [i, layer] of layers.entries()) {
+    const what = `sound ${i + 1} of ${layers.length} (${layer.what}, ${f3(layer.len)} s)`;
+    await step(what, [
+      "-threads", String(ffmpegThreads().decode), ...layerInput(edl, layer, opts),
+      "-filter_complex", layerFilters(D, layer, 0).join(";"),
+      "-map", `[${layer.label}]`, "-t", f3(D), ...wav, "layer.wav",
+    ]);
+    const next = `mix-${i + 1}.wav`;
+    await step(`${what} mix`, [
+      "-i", mix, "-i", "layer.wav",
+      "-filter_complex", `[0:a][1:a]amix=inputs=2:normalize=0:duration=first:dropout_transition=0[m]`,
+      "-map", "[m]", "-t", f3(D), ...wav, next,
+    ]);
+    await rm(join(dir, mix), { force: true });
+    await rm(join(dir, "layer.wav"), { force: true });
+    mix = next;
+  }
+  await step("sound loudness", ["-i", mix, "-af", `${LOUDNESS},atrim=duration=${f3(D)}`, "-t", f3(D), ...wav, "sound.wav"]);
+  await rm(join(dir, mix), { force: true });
+  return join(dir, "sound.wav");
+}
+
+export function buildFfmpegArgs(edl: Edl, opts: RenderOptions, files: { ass: string; out: string; fontsDir?: string; segmentList?: string; soundFile?: string }) {
   const { width: W, height: H, fps } = edl.output;
   const D = edl.durationSec;
   const assets = new Map(edl.assets.map((a) => [a.id, a]));
@@ -197,55 +307,32 @@ export function buildFfmpegArgs(edl: Edl, opts: RenderOptions, files: { ass: str
   filters.push(`[${vHead}]ass=${files.ass}${fontsOpt}[vout]`);
 
   // ---- audio ----------------------------------------------------------------
-  const aLabels: string[] = [];
-  // Each layer is built as [silence][clip][silence] with the concat filter, so every
-  // layer is exactly the film's length and positions are sample-accurate. (adelay +
-  // amix proved unreliable in FFmpeg 6.1 when layers start late.)
-  const fmt = "aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo";
-  const silence = (dur: number, label: string) =>
-    filters.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${f3(dur)},${fmt}[${label}]`);
-  const audioChain = (idx: number, len: number, startAt: number, gainDb: number, fadeIn: number, fadeOut: number, label: string) => {
-    const parts: string[] = [];
-    if (startAt > 0.0005) {
-      silence(startAt, `${label}pre`);
-      parts.push(`${label}pre`);
+  let audioMap: string;
+  if (files.soundFile) {
+    // Sound was mixed beforehand (renderEdl does this): one plain input here.
+    const idx = addInput(["-i", files.soundFile]);
+    audioMap = `${idx}:a`;
+  } else {
+    const aLabels: string[] = [];
+    for (const layer of audioLayers(edl)) {
+      const idx = addInput(layerInput(edl, layer, opts));
+      filters.push(...layerFilters(D, layer, idx));
+      aLabels.push(layer.label);
     }
+    // A silent bed of exactly the film's length leads the mix. FFmpeg 6.1's amix can
+    // otherwise stop at the first input's end when inputs begin with a delay.
+    filters.push(silenceFilter(D, "abed"));
     filters.push(
-      `[${idx}:a]${fmt},atrim=duration=${f3(len)},asetpts=PTS-STARTPTS,` +
-        `afade=t=in:d=${fadeIn},afade=t=out:st=${f3(Math.max(0, len - fadeOut))}:d=${fadeOut},volume=${gainDb}dB[${label}clip]`,
+      `[abed]${aLabels.map((l) => `[${l}]`).join("")}amix=inputs=${aLabels.length + 1}:normalize=0:duration=first:dropout_transition=0[amix]`,
     );
-    parts.push(`${label}clip`);
-    const rest = D - startAt - len;
-    if (rest > 0.0005) {
-      silence(rest, `${label}post`);
-      parts.push(`${label}post`);
-    }
-    filters.push(`${parts.map((p) => `[${p}]`).join("")}concat=n=${parts.length}:v=0:a=1,atrim=duration=${f3(D)}[${label}]`);
-    aLabels.push(label);
-  };
-  edl.tracks.dialogue.forEach((d, i) => {
-    const len = d.sourceOut - d.sourceIn;
-    const idx = addInput(["-ss", f3(d.sourceIn), "-t", f3(len), "-i", safePath(opts.mediaRoot, assets.get(d.assetId)!.path)]);
-    // Very short fades remove clicks without audibly clipping words.
-    audioChain(idx, len, d.timelineStart, d.gainDb, 0.012, 0.025, `d${i}`);
-  });
-  edl.tracks.ambience.forEach((s, i) => {
-    const len = s.sourceOut - s.sourceIn;
-    const idx = addInput(["-ss", f3(s.sourceIn), "-t", f3(len), "-i", safePath(opts.mediaRoot, assets.get(s.assetId)!.path)]);
-    audioChain(idx, len, s.timelineStart, s.gainDb, Math.min(0.4, len / 3), Math.min(0.6, len / 3), `n${i}`);
-  });
-  // A silent bed of exactly the film's length leads the mix. FFmpeg 6.1's amix can
-  // otherwise stop at the first input's end when inputs begin with a delay.
-  silence(D, "abed");
-  filters.push(
-    `[abed]${aLabels.map((l) => `[${l}]`).join("")}amix=inputs=${aLabels.length + 1}:normalize=0:duration=first:dropout_transition=0[amix]`,
-  );
-  filters.push(`[amix]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,atrim=duration=${f3(D)}[aout]`);
+    filters.push(`[amix]${LOUDNESS},atrim=duration=${f3(D)}[aout]`);
+    audioMap = "[aout]";
+  }
 
   args.push(
     "-filter_complex", filters.join(";\n"),
     "-map", "[vout]",
-    "-map", "[aout]",
+    "-map", audioMap,
     "-filter_complex_threads", String(threads.filter),
     "-c:v", "libx264",
     "-threads", String(threads.encode),
@@ -288,8 +375,9 @@ export async function renderEdl(input: unknown, opts: RenderOptions): Promise<Re
   await writeFile(srtPath, buildSrt(edl.captions), "utf8");
 
   const fontsRel = opts.fontsDir ? relative(opts.outDir, resolve(opts.fontsDir)) || "." : undefined;
-  // Video clips first, one at a time, then one pass that adds sound, captions and the logo.
+  // Video clips first, one at a time, then the sound in small steps, then one pass that joins them and adds captions and the logo.
   let segmentList: string | undefined;
+  let soundFile: string | undefined;
   if (opts.segmented !== false) {
     await checkDiskSpace(opts.outDir, edl);
     const segDir = join(opts.outDir, `${base}.segments`);
@@ -307,12 +395,13 @@ export async function renderEdl(input: unknown, opts: RenderOptions): Promise<Re
     }
     await writeFile(join(segDir, "list.txt"), names.map((n) => `file '${n}'`).join("\n") + "\n", "utf8");
     segmentList = relative(opts.outDir, join(segDir, "list.txt"));
+    soundFile = relative(opts.outDir, await mixSound(edl, opts, segDir, base));
   }
-  const args = buildFfmpegArgs(edl, opts, { ass: assName, out: `${videoName}.part.mp4`, fontsDir: fontsRel, segmentList });
+  const args = buildFfmpegArgs(edl, opts, { ass: assName, out: `${videoName}.part.mp4`, fontsDir: fontsRel, segmentList, soundFile });
   // Run inside outDir so the subtitle filter only ever sees simple relative names.
   const t1 = Date.now();
   await runOk(FFMPEG, ["-progress", "pipe:1", "-nostats", ...args], { cwd: opts.outDir, timeoutMs: opts.timeoutMs ?? stepTimeout(edl), stallMs: STALL_MS }).catch((e: Error) => {
-    throw new Error(`${base} final pass (sound, captions, logo): ${e.message}`);
+    throw new Error(`${base} final pass (join, captions, logo): ${e.message}`);
   });
   if (process.env.RENDER_LOG) console.log(`[render] ${base} final pass ${Date.now() - t1} ms`);
   const videoPath = join(opts.outDir, videoName);
