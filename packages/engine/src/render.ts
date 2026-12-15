@@ -20,7 +20,16 @@ export interface RenderOptions {
   segmented?: boolean;
   crf?: number;
   timeoutMs?: number;
+  /**
+   * Where each video asset's picture really ends, in seconds, by asset id. renderEdl fills this in by
+   * probing the sources. A file's sound can run on after its picture (the stand-in interviews did), and
+   * seeking past the last frame gives FFmpeg no picture at all for that clip, so the film goes dark.
+   */
+  pictureEnds?: Record<string, number>;
 }
+
+/** Keep the last ~half second of real picture in reach: closer than this to the end, a seek can land past the last frame. */
+const PICTURE_TAIL = 0.5;
 
 export interface RenderResult {
   method: "ffmpeg";
@@ -99,6 +108,16 @@ export function ffmpegThreads(env: Record<string, string | undefined> = process.
 type VideoClip = Edl["tracks"]["video"][number];
 const sortedVideo = (edl: Edl) => [...edl.tracks.video].sort((a, b) => a.timelineStart - b.timelineStart);
 
+/**
+ * Where to start reading a clip. If the slot starts after the source's picture has ended, read from
+ * just before the last frame instead; the clip filters then hold that frame for the whole slot, so the
+ * sound keeps playing over a still picture rather than over black.
+ */
+export function seekFor(clip: VideoClip, pictureEnd: number | undefined): number {
+  if (pictureEnd === undefined || pictureEnd <= 0) return clip.sourceIn;
+  return Math.min(clip.sourceIn, Math.max(0, pictureEnd - PICTURE_TAIL));
+}
+
 /** The input arguments for one video clip, or none for a plain brand-colour card. */
 function clipSource(edl: Edl, clip: VideoClip, opts: RenderOptions): { input?: string[] } {
   if (!clip.assetId) return {};
@@ -107,7 +126,7 @@ function clipSource(edl: Edl, clip: VideoClip, opts: RenderOptions): { input?: s
   const len = clip.timelineEnd - clip.timelineStart;
   return asset.kind === "still" || asset.kind === "graphic"
     ? { input: ["-loop", "1", "-framerate", String(edl.output.fps), "-t", f3(len), "-i", path] }
-    : { input: ["-ss", f3(clip.sourceIn), "-t", f3(len), "-i", path] };
+    : { input: ["-ss", f3(seekFor(clip, opts.pictureEnds?.[asset.id])), "-t", f3(len), "-i", path] };
 }
 
 /** Filters that turn input `idx` into exactly one clip's frames at the output size, labelled `label`. */
@@ -389,6 +408,19 @@ export function buildFfmpegArgs(edl: Edl, opts: RenderOptions, files: { ass: str
   return args;
 }
 
+/** Probe each moving-picture source used on the video track once, for where its picture ends. */
+async function probePictureEnds(edl: Edl, opts: RenderOptions): Promise<Record<string, number>> {
+  const used = new Set(edl.tracks.video.map((c) => c.assetId).filter((id): id is string => !!id));
+  const out: Record<string, number> = {};
+  for (const a of edl.assets) {
+    if (!used.has(a.id) || a.kind === "still" || a.kind === "graphic") continue;
+    const info = await probe(safePath(opts.mediaRoot, a.path)).catch(() => null);
+    const end = info?.video?.durationSec;
+    if (end && end > 0) out[a.id] = end;
+  }
+  return out;
+}
+
 export async function renderEdl(input: unknown, opts: RenderOptions): Promise<RenderResult> {
   const v = validateEdl(input);
   if (!v.ok) {
@@ -398,6 +430,7 @@ export async function renderEdl(input: unknown, opts: RenderOptions): Promise<Re
   const edl = v.edl;
   const started = Date.now();
   await mkdir(opts.outDir, { recursive: true });
+  opts = { ...opts, pictureEnds: { ...(await probePictureEnds(edl, opts)), ...opts.pictureEnds } };
   const hash = edlHash(edl);
   const base = `${edl.storyId}-v${edl.edlVersion}`;
   const assName = `${base}.ass`;
@@ -423,6 +456,12 @@ export async function renderEdl(input: unknown, opts: RenderOptions): Promise<Re
         throw new Error(`${base} ${what}: ${e.message}`);
       });
       if (process.env.RENDER_LOG) console.log(`[render] ${base} ${what} ${Date.now() - t0} ms`);
+      // A clip with no picture would silently shorten the film; stop here and name it instead.
+      const seg = await probe(join(segDir, name)).catch(() => null);
+      const segLen = seg?.video?.durationSec ?? (seg?.video ? seg.durationSec : 0);
+      if (segLen < clip.timelineEnd - clip.timelineStart - 0.2) {
+        throw new Error(`${base} ${what}: only ${f3(segLen)} s of picture came out. Not saved.`);
+      }
       names.push(name);
     }
     await writeFile(join(segDir, "list.txt"), names.map((n) => `file '${n}'`).join("\n") + "\n", "utf8");
