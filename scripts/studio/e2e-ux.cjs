@@ -77,7 +77,7 @@ async function signIn(ctx) {
   const next = p.getByTestId("next-action");
   assert.match(await next.innerText(), /Review and approve the brief/);
   await next.locator("a").first().click();
-  await p.click('button:has-text("Approve and send")');
+  await p.click('button:has-text("Approve the brief")');
   await p.getByTestId("first-cut-why").waitFor({ timeout: 30000 });
   assert.equal(await p.locator('[data-testid="stage-header"] [aria-current="step"]').textContent(), "Filming");
   assert.match(await p.getByTestId("first-cut-why").innerText(), /Still missing: .*Interview/i);

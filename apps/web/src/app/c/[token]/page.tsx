@@ -56,6 +56,7 @@ export default async function ContributorPage({ params }: { params: Promise<{ to
       initialMedia={a.media}
       initialLinks={a.links}
       submittedAt={a.link.submittedAt}
+      haveFootage={a.haveFootage}
       lastJobStatus={a.lastJob?.status ?? null}
       maxUploadBytes={env.maxUploadBytes}
     />

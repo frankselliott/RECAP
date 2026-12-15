@@ -68,7 +68,7 @@ export function StageHeader({ status, association = "the association", held }: {
 export interface NextStep { label: string; detail?: string; href?: string; button?: string }
 
 /** The main button for the story page. `nextAction` is the stored sentence; the target follows the status. */
-export function nextStep(p: { id: string; status: string; nextAction: string | null; hasCut: boolean; missing: string[]; held?: boolean }): NextStep {
+export function nextStep(p: { id: string; status: string; nextAction: string | null; hasCut: boolean; missing: string[]; held?: boolean; ownFootage?: boolean }): NextStep {
   const label = p.nextAction?.trim() || "Open the story";
   // A held cut is its own state: never say the cut can start while it is on hold.
   if (p.held && p.status === "needs-material") {
@@ -77,9 +77,12 @@ export function nextStep(p: { id: string; status: string; nextAction: string | n
   const review = { href: `/stories/${p.id}/review`, button: "Open the review" };
   switch (p.status) {
     case "brief-draft":
-      return { label, detail: "Check the brief below, then approve it so it can be shared.", href: "#brief", button: "Go to the brief" };
+      if (p.ownFootage) return { label, detail: "Check the brief below (it becomes the checklist the cut is measured against), then upload. Nothing is sent to anyone.", href: "#share", button: "Upload your footage" };
+      return { label, detail: "Check the brief below. Then upload footage you already have, or approve it and send a link to whoever is filming.", href: "#brief", button: "Go to the brief" };
     case "brief-approved":
-      return { label, detail: "Send the assignment to whoever is filming: a message, WhatsApp, email or a QR code.", href: "#share", button: "Send it" };
+      return p.ownFootage
+        ? { label, detail: "Upload the interview and any other clips. Nothing is sent to anyone.", href: "#share", button: "Upload your footage" }
+        : { label, detail: "Send a link to whoever is filming, or upload footage you already have.", href: "#share", button: "Get the footage" };
     case "capturing":
     case "needs-material":
       return { label, detail: p.missing.length ? `Still missing: ${p.missing.join(", ")}.` : "All essential shots are in. The first cut can start.", href: "#material", button: "See the material" };

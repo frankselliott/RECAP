@@ -68,6 +68,8 @@ export function ContributorAssignment(p: {
   lastJobStatus: string | null;
   /** Leadership demo: everything stays in this browser. Nothing is uploaded, stored or processed. */
   simulate?: boolean;
+  /** The footage already exists: lead with one place to add every file, not the shot-by-shot guide. */
+  haveFootage?: boolean;
   /** Largest single file the server accepts; checked here first so nobody waits for an upload that will fail. */
   maxUploadBytes?: number;
 }) {
@@ -225,6 +227,20 @@ export function ContributorAssignment(p: {
 
   // Inside the demo page the layout already provides <main>.
   const Root = p.simulate ? "div" : "main";
+  const bulk = (
+      <section className={p.haveFootage ? "mx-3 mt-4 border-y-2 border-ink py-4" : "mx-3 mt-6 border-t border-line py-4"} data-testid="bulk-upload">
+        <h2 className={p.haveFootage ? "text-xl font-bold tracking-tight" : "font-medium"}>{p.haveFootage ? "Add your footage" : "Delivering lots of files?"}</h2>
+        <p className="mt-1 text-sm text-ink-soft">{p.haveFootage ? "Add the interview and any other clips in one go. Clips are matched to the shot list below automatically; you don’t need to label each one." : "Film crews and editors can add everything at once. The team will sort clips to shots; you don’t need to label each one."}</p>
+        <FilePicker label={p.haveFootage ? "Choose files" : "Add several files"} multiple primary={p.haveFootage} onPick={(f) => addFiles(f, [])} />
+        {unlinked.length > 0 && <p className="mt-2 text-sm text-ink-soft">{unlinked.length} file(s) added without a shot. That&apos;s fine.</p>}
+        {Object.entries(uploads)
+          .filter(([, u]) => u.requirementIds.length === 0)
+          .map(([id, u]) => (
+            <UploadRow key={id} id={id} u={u} onRetry={retry} />
+          ))}
+      </section>
+  );
+
   return (
     <Root className="mx-auto max-w-xl pb-44">
       <header className="px-5 pt-5 pb-4 [@media(max-height:700px)]:pt-3 [@media(max-height:700px)]:pb-3" style={{ borderTop: `6px solid ${p.brandColour}` }}>
@@ -232,8 +248,8 @@ export function ContributorAssignment(p: {
         <h1 className="mt-1 font-bold tracking-tight text-[1.7rem] leading-tight [@media(max-height:700px)]:text-xl">{p.title}</h1>
         {p.illustrative && !p.simulate && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs font-medium">Illustrative demonstration assignment</p>}
         {p.simulate && <p className="mt-2 rounded border border-ochre bg-ochre-soft p-2 text-xs [@media(max-height:700px)]:p-1.5">Simulated demo: pick any video or photo to see what a contributor sees. Nothing is uploaded, stored or processed; files stay on this device.</p>}
-        <p className="mt-2 text-sm font-medium" data-testid="time-estimate">{essential.length} essential shot{essential.length === 1 ? "" : "s"} · about {Math.max(10, essential.length * 5 + 5)} minutes</p>
-        <p className="mt-1 text-xs"><a href="/guide/mobile-filming" target="_blank" className="underline">New to filming on a phone? The 2-minute guide</a></p>
+        <p className="mt-2 text-sm font-medium" data-testid="time-estimate">{essential.length} essential shot{essential.length === 1 ? "" : "s"}{p.haveFootage ? "" : ` · about ${Math.max(10, essential.length * 5 + 5)} minutes`}</p>
+        {!p.haveFootage && <p className="mt-1 text-xs"><a href="/guide/mobile-filming" target="_blank" className="underline">New to filming on a phone? The 2-minute guide</a></p>}
         <details className="mt-2 text-[15px] leading-relaxed text-ink-soft [@media(max-height:700px)]:text-sm">
           <summary className="cursor-pointer">{firstSentence(p.summary)}</summary>
           <p className="mt-1">{p.summary}</p>
@@ -252,7 +268,7 @@ export function ContributorAssignment(p: {
         {!online && <p className="mt-3 rounded bg-alert-soft px-3 py-2 text-sm">You are offline. Uploads will continue when you reconnect.</p>}
       </header>
 
-      <TestRecording />
+      {p.haveFootage ? bulk : <TestRecording />}
 
       {/* The shots we can't make the film without come first and large; the rest wait under "if you have time". */}
       <h2 className="mx-3 text-base font-bold leading-6 tracking-tight" data-testid="must-have">{essential.length} shot{essential.length === 1 ? "" : "s"} we need</h2>
@@ -276,17 +292,7 @@ export function ContributorAssignment(p: {
         </details>
       )}
 
-      <section className="mx-3 mt-6 border-t border-line py-4">
-        <h2 className="font-medium">Delivering lots of files?</h2>
-        <p className="mt-1 text-sm text-ink-soft">Film crews and editors can add everything at once. The team will sort clips to shots; you don&apos;t need to label each one.</p>
-        <FilePicker label="Add several files" multiple onPick={(f) => addFiles(f, [])} />
-        {unlinked.length > 0 && <p className="mt-2 text-sm text-ink-soft">{unlinked.length} file(s) added without a shot. That&apos;s fine.</p>}
-        {Object.entries(uploads)
-          .filter(([, u]) => u.requirementIds.length === 0)
-          .map(([id, u]) => (
-            <UploadRow key={id} id={id} u={u} onRetry={retry} />
-          ))}
-      </section>
+      {!p.haveFootage && bulk}
 
       <section className="mx-3 mt-6 border-t border-line py-4">
         <h2 className="font-medium">Before you finish</h2>

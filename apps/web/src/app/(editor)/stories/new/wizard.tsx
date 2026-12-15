@@ -7,7 +7,8 @@ type Idea = { id: string; name: string; line: string };
 type OutputOpt = { id: string; name: string; delivers: string };
 type Role = "recap" | "member";
 
-type Capture = "guided-phone" | "film-crew";
+type Capture = "guided-phone" | "film-crew" | "existing-material";
+const CAPTURE_LABEL: Record<Capture, string> = { "guided-phone": "On a phone, guided", "film-crew": "Film crew", "existing-material": "Footage we already have" };
 type Answers = { story: string; audience: string; outcome: string; speaker: string; place: string; due: string; sensitivities: string };
 type QKey = keyof Answers;
 
@@ -286,10 +287,11 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
           <section className="mt-6" aria-labelledby="h-cap">
             <h1 id="h-cap" className={H1}>How will it be filmed?</h1>
             <p className={LEAD}>You can change this later without losing your answers.</p>
-            <div className="mt-6 grid gap-4 sm:grid-cols-2" role="radiogroup" aria-label="Filming method">
+            <div className="mt-6 grid gap-4 sm:grid-cols-3" role="radiogroup" aria-label="Filming method">
               {([
                 ["guided-phone", "On a phone", "We send one link. People on site film on their phones, guided shot by shot, and the first cut builds itself as the shots arrive.", '<rect x="22" y="4" width="20" height="40" rx="4"/><circle cx="32" cy="38" r="2"/>'],
                 ["film-crew", "Film crew", "Your crew gets a printable shot list and one upload link for the rushes. The first cut is made from what they deliver.", '<rect x="6" y="14" width="36" height="24" rx="3"/><path d="M42 22l14-8v24l-14-8z"/><circle cx="16" cy="8" r="5"/><circle cx="30" cy="8" r="5"/>'],
+                ["existing-material", "We already have footage", "Upload it straight after the brief is made. Nothing is sent to anyone; the brief is the checklist the cut is measured against.", '<path d="M8 40h48M32 8v24M22 22l10 10 10-10"/>'],
               ] as const).map(([id, label, consequence, icon]) => (
                 <button key={id} type="button" role="radio" aria-checked={capture === id} onClick={() => setCapture(id)} className={choice(capture === id)} data-testid={`capture-${id}`}>
                   <span aria-hidden className="block h-12 text-night-900" dangerouslySetInnerHTML={{ __html: `<svg viewBox="0 0 64 48" width="64" height="48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>` }} />
@@ -373,7 +375,7 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
                 ["Organisation", org.name, 1],
                 ["Create", outNames.join(", "), 2],
                 ["Kind of story", `${ideaObj?.name ?? ""}${picked.length ? `, featuring ${picked.map((p) => p.name).join(", ")}` : ""}`, 3],
-                ["Filming", `${capture === "film-crew" ? "Film crew" : "On a phone, guided"}, in ${langLabel}`, 4],
+                ["Filming", `${capture ? CAPTURE_LABEL[capture] : ""}, in ${langLabel}`, 4],
                 ...QUESTIONS.map((qq, i) => [qq.q.replace(/\?$/, ""), a[qq.key] || (qq.required ? "Missing" : "Skipped"), Q + i / 100] as const),
               ].map(([k, v, go]) => (
                 <div key={String(k)} className="grid grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto] gap-3 px-3 py-3">
@@ -406,7 +408,7 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
           <Row label="Organisation" value={org?.name} />
           <Row label="Create" value={org && step >= 2 && outNames.length ? outNames.join(", ") : undefined} />
           <Row label="Story" value={ideaObj?.name} />
-          <Row label="Filming" value={capture ? `${capture === "film-crew" ? "Film crew" : "On a phone"}${org ? `, ${lang === "en" ? "English" : org.language.name}` : ""}` : undefined} />
+          <Row label="Filming" value={capture ? `${CAPTURE_LABEL[capture]}${org ? `, ${lang === "en" ? "English" : org.language.name}` : ""}` : undefined} />
           <Row label="Answers" value={a && step >= Q ? `${QUESTIONS.filter((qq) => a[qq.key]).length} of ${QUESTIONS.length}${unconfirmed ? `, ${unconfirmed} suggested` : ""}` : undefined} />
         </ul>
         <div className="mt-4" data-testid="whats-missing">

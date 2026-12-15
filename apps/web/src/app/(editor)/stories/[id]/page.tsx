@@ -16,18 +16,27 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { SubmitButton } from "@/components/submit-button";
 import { briefGenerator } from "@/lib/briefgen";
 
+type Sb = Awaited<ReturnType<typeof requireUser>>["sb"];
+/** Approving fixes the brief as the plan: its shots become the checklist uploads are matched to. Nothing is sent. */
+async function approveLatestBrief(sb: Sb, userId: string, storyId: string, nextAction: string) {
+  const { data: b } = await sb.from("briefs").select("id, story_id, content, approved_at").eq("story_id", storyId).order("version", { ascending: false }).limit(1).single();
+  if (!b || b.approved_at) return;
+  const brief = b.content as Brief;
+  await sb.from("briefs").update({ approved_by: userId, approved_at: new Date().toISOString() }).eq("id", b.id);
+  await sb.from("shot_requirements").insert(
+    brief.shots.map((s, i) => ({ story_id: b.story_id, brief_id: b.id, key: s.id, shot_type: s.shotType, status: s.status, what_to_film: s.whatToFilm, editorial_purpose: s.editorialPurpose, supports_question_ids: s.supportsQuestionIds, position: i })),
+  );
+  await sb.from("stories").update({ status: "brief-approved", next_action: nextAction, updated_at: new Date().toISOString() }).eq("id", b.story_id);
+}
+
 async function approveBrief(form: FormData) {
   "use server";
   const { sb, user } = await requireUser();
   const briefId = String(form.get("briefId"));
-  const { data: b } = await sb.from("briefs").select("id, story_id, content, approved_at").eq("id", briefId).single();
+  const { data: b } = await sb.from("briefs").select("story_id, approved_at").eq("id", briefId).single();
   if (!b || b.approved_at) redirect(`/stories/${b?.story_id ?? ""}`);
-  const brief = b.content as Brief;
-  await sb.from("briefs").update({ approved_by: user.id, approved_at: new Date().toISOString() }).eq("id", b.id);
-  await sb.from("shot_requirements").insert(
-    brief.shots.map((s, i) => ({ story_id: b.story_id, brief_id: b.id, key: s.id, shot_type: s.shotType, status: s.status, what_to_film: s.whatToFilm, editorial_purpose: s.editorialPurpose, supports_question_ids: s.supportsQuestionIds, position: i })),
-  );
-  await sb.from("stories").update({ status: "brief-approved", next_action: "Share the brief with whoever is filming", updated_at: new Date().toISOString() }).eq("id", b.story_id);
+  const { data: st } = await sb.from("stories").select("capture_method").eq("id", b.story_id).single();
+  await approveLatestBrief(sb, user.id, b.story_id, st?.capture_method === "existing-material" ? "Upload your footage" : "Get the footage: send the link, or upload it yourself");
   redirect(`/stories/${b.story_id}`);
 }
 
@@ -120,6 +129,21 @@ async function createLink(form: FormData) {
   await sb.from("stories").update({ status: "capturing", next_action: "Waiting for footage", updated_at: new Date().toISOString() }).eq("id", storyId);
   // The secret is shown once on the next page and never stored (only its hash is).
   redirect(`/stories/${storyId}?newLink=${token}&label=${encodeURIComponent(String(form.get("label") || "").slice(0, 60))}`);
+}
+
+/** An editor with the footage in hand: a short-lived upload link for themselves, opened straight away. */
+async function uploadYourself(form: FormData) {
+  "use server";
+  const { sb, user } = await requireUser();
+  const storyId = String(form.get("storyId"));
+  // Uploading straight away needs no send step: a draft brief is approved as the plan first.
+  await approveLatestBrief(sb, user.id, storyId, "Upload your footage");
+  const { token, hash } = newLinkToken();
+  const expires = new Date(Date.now() + 86400_000).toISOString();
+  const { error } = await sb.from("contributor_links").insert({ story_id: storyId, token_hash: hash, label: "Editor upload", expires_at: expires, created_by: user.id });
+  if (error) redirect(`/stories/${storyId}?error=link`);
+  await sb.from("stories").update({ status: "capturing", next_action: "Waiting for footage", updated_at: new Date().toISOString() }).eq("id", storyId);
+  redirect(`/c/${token}`);
 }
 
 async function revokeLink(form: FormData) {
@@ -225,8 +249,9 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
   const stage = stageIndex(story.status);
   const shotTitle = (t: string) => SHOT_LIBRARY[t as ShotTypeId]?.title ?? t;
   const missing = readiness?.missingEssential.map((r) => shotTitle(r.shotType)) ?? [];
-  const step = nextStep({ id, status: story.status, nextAction: story.next_action, hasCut: latestRendered, missing, held: !!fitHold });
+  const step = nextStep({ id, status: story.status, nextAction: story.next_action, hasCut: latestRendered, missing, held: !!fitHold, ownFootage: story.capture_method === "existing-material" });
   const editorDraft = !approved;
+  const hasOwnFootage = story.capture_method === "existing-material";
   const req = story.request as { organisation?: string; country?: string } | null;
   const country = req?.country ?? ORGANISATIONS.find((o) => o.key === req?.organisation || assocName.startsWith(o.name))?.country;
   // Held attempts made no film, so they don't count as versions: the first film is "First cut".
@@ -346,6 +371,15 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
     </>
   );
 
+
+  const uploadOwn = (
+    <form action={uploadYourself} className="flex flex-col items-start gap-2" data-testid="upload-yourself">
+      <input type="hidden" name="storyId" value={id} />
+      <SubmitButton pending="Opening…" className={`rounded-full px-5 py-2.5 text-sm font-semibold ${hasOwnFootage ? "bg-night-900 text-white hover:bg-night-700" : "border-2 border-ink"}`}>Upload footage now</SubmitButton>
+      <span className="text-sm text-ink-soft">{approved ? "Opens the upload page in this browser. Nothing is sent to anyone." : "Uses this brief as the checklist (you can still edit it first) and opens the upload page. Nothing is sent to anyone."}</span>
+    </form>
+  );
+
   const linksList = (
     <ul className="mt-3 space-y-2 text-sm">
       {(links ?? []).map((l) => (
@@ -364,22 +398,43 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
     </ul>
   );
 
-  const sendSection = approved && (
-    <section id="share" className={`${box} scroll-mt-4`}>
-      <h2 className="text-xl font-bold tracking-tight">Send to the person filming</h2>
-      {send ? (
+  // Two equal ways in: footage you already have, or a link for whoever is filming. Neither needs the other.
+  const ownCol = (
+    <div className="border-t border-line pt-3" data-testid="have-footage">
+      <h3 className="font-semibold">You have the footage</h3>
+      <p className="mb-3 text-sm text-ink-soft">The interview and any other clips: from a crew, a phone, or an earlier shoot.</p>
+      {uploadOwn}
+    </div>
+  );
+  const sendCol = (
+    <div className="border-t border-line pt-3" data-testid="someone-filming">
+      <h3 className="font-semibold">Someone else is filming</h3>
+      <p className="mb-3 text-sm text-ink-soft">Send them a link with the shot list. They upload from their phone; no app or account.</p>
+      {!approved ? (
+        <form action={approveBrief} className="flex flex-col items-start gap-2">
+          <input type="hidden" name="briefId" value={briefRow!.id} />
+          <SubmitButton pending="Approving…" className="rounded-full border-2 border-ink px-5 py-2.5 text-sm font-semibold">Approve the brief, then send a link</SubmitButton>
+          <span className="text-sm text-ink-soft">They see the approved brief, so finish any edits first.</span>
+        </form>
+      ) : send ? (
         <SendPanel {...send} label={label ?? ""} />
       ) : (
-        <form action={createLink} className="mt-3 flex flex-wrap items-end gap-2">
+        <form action={createLink} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="storyId" value={id} />
           <label className="min-w-0 flex-1 text-xs text-ink-soft">Who is filming?
             <input name="label" placeholder="e.g. Sam, site manager" className="mt-0.5 w-full rounded border border-line px-2 py-1 text-sm text-ink" />
           </label>
-          <SubmitButton pending="Preparing…" className="rounded-full bg-night-900 px-3 py-1.5 text-sm text-white">Prepare a link to send</SubmitButton>
+          <SubmitButton pending="Preparing…" className="rounded-full border-2 border-ink px-4 py-2 text-sm font-semibold">Prepare a link to send</SubmitButton>
         </form>
       )}
       {!!links?.length && linksList}
       <p className="mt-3 text-xs text-ink-soft">Film crew? Send the <a href={`/stories/${id}/print`} target="_blank" rel="noreferrer" className="underline">printable brief</a> too.</p>
+    </div>
+  );
+  const sendSection = (
+    <section id="share" className={`${box} scroll-mt-4`}>
+      <h2 className="text-xl font-bold tracking-tight">Get the footage</h2>
+      <div className={`mt-3 grid gap-6 ${send ? "" : "md:grid-cols-2"}`}>{hasOwnFootage ? <>{ownCol}{sendCol}</> : <>{sendCol}{ownCol}</>}</div>
     </section>
   );
 
@@ -504,7 +559,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
           <div className="mt-6 flex flex-wrap items-start gap-4 border-t border-line pt-4">
             <form action={approveBrief}>
               <input type="hidden" name="briefId" value={briefRow!.id} />
-              <SubmitButton pending="Approving…" className="rounded-full bg-night-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-night-700 disabled:opacity-60">Approve and send</SubmitButton>
+              <SubmitButton pending="Approving…" className="rounded-full bg-night-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-night-700 disabled:opacity-60">Approve the brief</SubmitButton>
             </form>
             <form action={redraftBrief} className="flex min-w-0 flex-1 flex-wrap items-end gap-2">
               <input type="hidden" name="storyId" value={id} />
@@ -523,7 +578,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
         </details>
       )}
 
-      {approved && stage === 1 && sendSection}
+      {stage <= 1 && sendSection}
 
       {approved && readiness && (stage === 1 ? (
         <section id="material" className={`${box} scroll-mt-4`}>
