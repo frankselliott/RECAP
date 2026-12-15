@@ -19,6 +19,7 @@ export function BriefEditor(p: { brief: EditableBrief; shotOptions: { id: string
   const setS = (i: number, v: Partial<S>) => set("shots", b.shots.map((s, j) => (j === i ? { ...s, ...v } : s)));
   const nextId = (prefix: string, xs: { id: string }[]) => `${prefix}${Math.max(0, ...xs.map((x) => Number(x.id.slice(1)) || 0)) + 1}`;
   const title = (t: string) => p.shotOptions.find((o) => o.id === t)?.title ?? t;
+  const vo = b.voiceover as { opening: string; closing: string; notes: string[] } | undefined;
   const interviewOk = b.shots.some((s) => s.shotType === "medium-interview" && s.status === "essential");
   return (
     <form action={p.save} className="mt-4 space-y-5" data-testid="brief-editor">
@@ -80,6 +81,19 @@ export function BriefEditor(p: { brief: EditableBrief; shotOptions: { id: string
         </label>
         {!interviewOk && <p role="alert" className="mt-2 text-sm text-alert">The interview must stay as an essential shot.</p>}
       </fieldset>
+
+      {vo && (
+        <fieldset data-testid="vo-editor">
+          <legend className="font-medium">Voiceover script</legend>
+          <div className="mt-2 grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm font-medium">Opening, before anyone speaks
+              <textarea rows={3} value={vo.opening} onChange={(e) => set("voiceover", { ...vo, opening: e.target.value })} className={area} data-testid="vo-edit-opening" /></label>
+            <label className="block text-sm font-medium">Closing, before the end card
+              <textarea rows={3} value={vo.closing} onChange={(e) => set("voiceover", { ...vo, closing: e.target.value })} className={area} data-testid="vo-edit-closing" /></label>
+          </div>
+          <p className="mt-1 text-xs text-ink-soft">Only facts you can check. About two and a half words a second when read aloud.</p>
+        </fieldset>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         <SubmitButton pending="Saving…" disabled={!interviewOk} className="rounded-full border border-ink px-4 py-2 text-sm font-medium disabled:opacity-40">Save changes</SubmitButton>

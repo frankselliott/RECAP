@@ -54,6 +54,9 @@ export const StoryRequestSchema = z.object({
     .optional(),
   /** What to make. Absent on older stories, which get every output. */
   outputs: z.array(z.enum(OUTPUTS)).min(1).max(4).optional(),
+  /** Video extras: a narrated voiceover (the brief carries its script) and a music bed. */
+  voiceover: z.boolean().optional(),
+  music: z.boolean().optional(),
   /** The broad kind of story chosen before the organisation's profile filled in the detail. */
   storyIdea: z.string().max(120).optional(),
   /** What the editor wants changed when asking for a redraft. Data, not instructions to the model. */
@@ -99,6 +102,14 @@ export const BriefSchema = z.object({
   structure: z.array(z.object({ purpose: PURPOSE, note: z.string() })),
   uncertainties: z.array(z.string()).describe("What is unknown or assumed. Never fill gaps with invented facts."),
   followUpQuestions: z.array(z.string()).describe("Only questions whose answer would materially change the brief. May be empty."),
+  voiceover: z
+    .object({
+      opening: z.string().describe("One or two short sentences read over pictures before anyone speaks. Only facts the commissioner supplied."),
+      closing: z.string().describe("One short sentence before the end card: where to find out more. No new facts."),
+      notes: z.array(z.string()).describe("Practical recording tips."),
+    })
+    .optional()
+    .describe("Only when the request asks for a voiceover."),
 });
 export type Brief = z.infer<typeof BriefSchema>;
 
@@ -207,8 +218,39 @@ export class TemplateBriefGenerator implements BriefGenerator {
       followUpQuestions: req.interviewSubjects ? [] : ["Who is the best person to interview, and have they agreed?"],
     };
     if (req.associationNotes) brief.safetyAndPermissions.push(`From earlier stories with this association: ${req.associationNotes}`);
-    return { brief: BriefSchema.parse(brief), generator: this.name };
+    if (req.voiceover) brief.proposedOutputs.push("Voiceover: a short narrated opening and closing, recorded from the script in this brief");
+    if (req.music) brief.proposedOutputs.push("Music under the film, quieter whenever someone speaks (music you have the right to use)");
+    return { brief: withVoiceover(BriefSchema.parse(brief), req), generator: this.name };
   }
+}
+
+/**
+ * A voiceover script from the commissioner's own words: the first sentence of what is
+ * happening to open, and a plain pointer to the organisation to close. Nothing is invented;
+ * the editor can rewrite it in the brief before anyone records it.
+ */
+export function voiceoverScript(req: StoryRequest): NonNullable<Brief["voiceover"]> {
+  const first = (req.whatIsHappening.match(/^[^.!?]+[.!?]?/)?.[0] ?? req.whatIsHappening).trim();
+  const words = first.split(/\s+/);
+  const opening = (words.length > 30 ? `${words.slice(0, 30).join(" ")}…` : first).replace(/[,;:\s]+$/, "");
+  return {
+    opening: /[.!?…]$/.test(opening) ? opening : `${opening}.`,
+    closing: `Find out more from ${req.associationName}.`,
+    notes: [
+      "Read it slowly and plainly: about two and a half words a second.",
+      "Record each part as its own file, somewhere quiet, with the phone a hand's width from your mouth.",
+      "Change any words that don't sound like you, but check every fact before recording.",
+      ...(req.interviewLanguage && req.interviewLanguage !== (req.language ?? "en") ? [`If the film is in ${languageName(req.interviewLanguage)}, record the voiceover in ${languageName(req.interviewLanguage)} too.`] : []),
+    ],
+  };
+}
+
+/** Keep the voiceover script only when one was asked for, and always have one then. */
+export function withVoiceover(brief: Brief, input: StoryRequest): Brief {
+  const req = StoryRequestSchema.parse(input);
+  const { voiceover, ...rest } = brief;
+  if (!req.voiceover) return rest;
+  return { ...rest, voiceover: voiceover?.opening?.trim() && voiceover.closing?.trim() ? voiceover : voiceoverScript(req) };
 }
 
 export const BRIEF_SYSTEM = `You are an experienced documentary producer writing a production brief for a national clean energy association. The brief will be reviewed and approved by an editor before it goes to the people filming.

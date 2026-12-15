@@ -92,6 +92,8 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
   const [role, setRole] = useState<Role | null>(startAs ?? null);
   const [orgKey, setOrgKey] = useState<string | null>(null);
   const [outputs, setOutputs] = useState<string[]>(["video"]);
+  const [voiceover, setVoiceover] = useState(false);
+  const [music, setMusic] = useState(false);
   const [idea, setIdea] = useState<string | null>(null);
   const [products, setProducts] = useState<string[]>([]);
   // Things to feature that aren't in the profile, written in by the person making the story.
@@ -153,10 +155,11 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
   const ready = missing.length === 0;
   const payload =
     org && a && capture && role && idea
-      ? JSON.stringify({ idempotencyKey, role, headline: headline.trim() || undefined, organisation: org.key, outputs, idea, products, custom: customAll, capture, interviewLanguage: lang || org.language.code, answers: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v.trim() || undefined])) })
+      ? JSON.stringify({ idempotencyKey, role, headline: headline.trim() || undefined, organisation: org.key, outputs, voiceover: outputs.includes("video") && voiceover, music: outputs.includes("video") && music, idea, products, custom: customAll, capture, interviewLanguage: lang || org.language.code, answers: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v.trim() || undefined])) })
       : "";
   const langLabel = org ? (lang === "en" ? "English" : `${org.language.name} (${org.language.local})`) : "";
-  const outNames = outputOpts.filter((o) => outputs.includes(o.id)).map((o) => o.name);
+  const extras = outputs.includes("video") ? [voiceover && "voiceover", music && "music"].filter(Boolean) : [];
+  const outNames = outputOpts.filter((o) => outputs.includes(o.id)).map((o) => (o.id === "video" && extras.length ? `${o.name} with ${extras.join(" and ")}` : o.name));
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -235,6 +238,24 @@ export function NewStoryFlow({ orgs, ideas, outputs: outputOpts, action, idempot
                         <span className="block text-sm text-ink-soft">{o.delivers}</span>
                       </span>
                     </label>
+                    {o.id === "video" && on && (
+                      <div className="ml-11 grid gap-2 pb-4 pr-3 sm:grid-cols-2" data-testid="video-extras">
+                        <label className="flex cursor-pointer gap-3 border border-line p-3">
+                          <input type="checkbox" className="mt-0.5 size-5 accent-green-700" checked={voiceover} onChange={() => setVoiceover((x) => !x)} data-testid="extra-voiceover" />
+                          <span className="min-w-0">
+                            <span className="block font-semibold">Voiceover</span>
+                            <span className="block text-sm text-ink-soft">The brief includes a short script to read. Upload the recording with the footage and it opens and closes the film.</span>
+                          </span>
+                        </label>
+                        <label className="flex cursor-pointer gap-3 border border-line p-3">
+                          <input type="checkbox" className="mt-0.5 size-5 accent-green-700" checked={music} onChange={() => setMusic((x) => !x)} data-testid="extra-music" />
+                          <span className="min-w-0">
+                            <span className="block font-semibold">Music</span>
+                            <span className="block text-sm text-ink-soft">Upload a track or paste a link to one you have the right to use. It plays under the film and dips when people speak.</span>
+                          </span>
+                        </label>
+                      </div>
+                    )}
                   </li>
                 );
               })}

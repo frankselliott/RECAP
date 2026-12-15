@@ -359,7 +359,7 @@ export function coverWithBroll(
       // Reuse of a clip moves on through it rather than repeating the same frames.
       const start = slot.startSec !== undefined && n === 0 ? slot.startSec : (n * 4.5) % Math.max(0.001, dur - L);
       const sIn = r3(Math.min(Math.max(0, start), Math.max(0, dur - L)));
-      placed.push({ id: `b${placed.length + 1}`, assetId: slot.s.asset.id, sourceIn: sIn, sourceOut: r3(sIn + L), supportsExcerptId: e.id, offsetSec: w.offset, purpose: clip(slot.purpose, 300), framing: slot.s.asset.height > slot.s.asset.width ? "fit" : "fill" });
+      placed.push({ id: `b${placed.length + 1}`, assetId: slot.s.asset.id, sourceIn: sIn, sourceOut: r3(sIn + L), supportsExcerptId: e.id, offsetSec: w.offset, purpose: clip(slot.purpose, 300), framing: (slot.s.asset.height ?? 0) > (slot.s.asset.width ?? 0) ? "fit" : "fill" });
     });
   }
   return placed;

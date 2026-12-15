@@ -182,6 +182,14 @@ What it doesn't contain:
 - Notification emails still go to RECAP editors (and to an organisation's reviewer emails, which visitors can't change). Leave `RESEND_API_KEY` unset on the worker if that's unwanted.
 - Supabase limits password sign-ins per IP, and every new visitor is one sign-in from Vercel. Fine for a demo, not for heavy traffic.
 
+## Voiceover and music
+
+Migration `20261215020000_voiceover_music.sql` (additive) lets media be a `voiceover` or `music` file and adds `stories.music_url` / `music_rights`. Run `npx supabase db push --remote` before deploying the web app and worker.
+
+- Ticking **Voiceover** under Video puts a script in the brief (from the commissioner's own words; editable). The upload page shows it with an opening and a closing slot. The first cut plays the opening before the first interview answer and the closing before the end card, over supporting pictures (or a plain brand card), never over someone's face. Captions come from the recording's transcript, or the script if it can't be transcribed.
+- Ticking **Music** adds a music upload (the uploader must confirm the right to use it) and a music link on the story page. The music loops to the film's length, sits at -18 dB and dips a further 10 dB under speech.
+- The worker fetches a music link itself: https only, every address it connects to must be public (checked at connect time, on each of up to 3 redirects), the response must be audio, at most 60 MB and 60 s. Web pages (YouTube, Spotify) are refused with a plain message; an uploaded file always wins over a link.
+
 ## Before anyone outside the team uses it
 
 - [ ] Supabase Pro plan and a 5 GB file limit (or keep demos to clips under 50 MB).

@@ -36,6 +36,7 @@ interface MediaRow {
   status: string;
   check_report: { findings?: Finding[] } | null;
   comment: string | null;
+  description?: string | null;
 }
 interface LinkRow {
   media_id: string;
@@ -48,7 +49,11 @@ interface Progress {
   state: "uploading" | "paused" | "error" | "done";
   message?: string;
   requirementIds: string[];
+  /** Voiceover or music slot this upload fills, so it shows there and not in the footage list. */
+  slot?: string;
 }
+
+type SoundExtra = { role: "voiceover"; part: "opening" | "closing" } | { role: "music"; rightsConfirmed: true };
 
 const STATUS_LABEL = { essential: "Essential", helpful: "Helpful", optional: "Optional" } as const;
 const CHUNK = 6 * 1024 * 1024; // Supabase resumable uploads use 6 MB chunks
@@ -72,6 +77,10 @@ export function ContributorAssignment(p: {
   haveFootage?: boolean;
   /** Largest single file the server accepts; checked here first so nobody waits for an upload that will fail. */
   maxUploadBytes?: number;
+  /** The story asks for a voiceover: the brief's script to read, with tips. */
+  voiceover?: { opening: string; closing: string; notes: string[] };
+  /** The story asks for music. musicLink: a link the editor already gave. */
+  music?: { musicLink?: string | null };
 }) {
   const [media, setMedia] = useState(p.initialMedia);
   const [links, setLinks] = useState(p.initialLinks);
@@ -106,8 +115,8 @@ export function ContributorAssignment(p: {
   }, [refresh]);
 
   const startTus = useCallback(
-    (file: File, mediaId: string, target: { endpoint: string; signature: string; bucket: string; objectName: string; anonKey: string }, requirementIds: string[]) => {
-      const set = (patch: Partial<Progress>) => setUploads((u) => ({ ...u, [mediaId]: { ...(u[mediaId] ?? { name: file.name, sent: 0, total: file.size, state: "uploading", requirementIds }), ...patch } }));
+    (file: File, mediaId: string, target: { endpoint: string; signature: string; bucket: string; objectName: string; anonKey: string }, requirementIds: string[], slot?: string) => {
+      const set = (patch: Partial<Progress>) => setUploads((u) => ({ ...u, [mediaId]: { ...(u[mediaId] ?? { name: file.name, sent: 0, total: file.size, state: "uploading", requirementIds, ...(slot ? { slot } : {}) }), ...patch } }));
       set({ state: "uploading" });
       const up = new tus.Upload(file, {
         endpoint: target.endpoint,
@@ -154,8 +163,8 @@ export function ContributorAssignment(p: {
   // R2: the file goes up in parts, three at a time, each to a short-lived signed URL. A part that
   // fails is retried; Retry (or a later attempt) skips parts already stored.
   const startParts = useCallback(
-    (file: File, mediaId: string, target: { uploadId: string; partSize: number }, requirementIds: string[]) => {
-      const set = (patch: Partial<Progress>) => setUploads((u) => ({ ...u, [mediaId]: { ...(u[mediaId] ?? { name: file.name, sent: 0, total: file.size, state: "uploading", requirementIds }), ...patch } }));
+    (file: File, mediaId: string, target: { uploadId: string; partSize: number }, requirementIds: string[], slot?: string) => {
+      const set = (patch: Partial<Progress>) => setUploads((u) => ({ ...u, [mediaId]: { ...(u[mediaId] ?? { name: file.name, sent: 0, total: file.size, state: "uploading", requirementIds, ...(slot ? { slot } : {}) }), ...patch } }));
       const count = Math.max(1, Math.ceil(file.size / target.partSize));
       const sentByPart = new Map<number, number>();
       const report = () => set({ sent: [...sentByPart.values()].reduce((t, n) => t + n, 0), total: file.size });
@@ -235,24 +244,25 @@ export function ContributorAssignment(p: {
   }, []);
 
   const addFiles = useCallback(
-    async (files: FileList | File[], requirementIds: string[]) => {
+    async (files: FileList | File[], requirementIds: string[], extra?: SoundExtra) => {
       const max = p.maxUploadBytes;
+      const slot = extra ? (extra.role === "voiceover" ? `vo-${extra.part}` : "music") : undefined;
       const fits = Array.from(files).filter((file) => {
         if (!max || file.size <= max) return true;
         const mb = max >= 1024 ** 3 ? `${+(max / 1024 ** 3).toFixed(1)} GB` : `${Math.round(max / 1024 ** 2)} MB`;
-        setUploads((u) => ({ ...u, [`err-${file.name}`]: { name: file.name, sent: 0, total: file.size, state: "error", message: `This file is larger than the ${mb} limit, so it was not sent. Please film a shorter clip or ask your coordinator.`, requirementIds } }));
+        setUploads((u) => ({ ...u, [`err-${file.name}`]: { name: file.name, sent: 0, total: file.size, state: "error", message: `This file is larger than the ${mb} limit, so it was not sent. Please film a shorter clip or ask your coordinator.`, requirementIds, ...(slot ? { slot } : {}) } }));
         return false;
       });
       if (p.simulate) return simulateAdd(fits, requirementIds);
       for (const file of fits) {
-        const r = await fetch(`${api}/uploads`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: file.name, size: file.size, mime: file.type, requirementIds }) });
+        const r = await fetch(`${api}/uploads`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: file.name, size: file.size, mime: file.type, requirementIds, ...(extra ?? {}) }) });
         const j = await r.json();
         if (!r.ok) {
-          setUploads((u) => ({ ...u, [`err-${file.name}`]: { name: file.name, sent: 0, total: file.size, state: "error", message: j.error, requirementIds } }));
+          setUploads((u) => ({ ...u, [`err-${file.name}`]: { name: file.name, sent: 0, total: file.size, state: "error", message: j.error, requirementIds, ...(slot ? { slot } : {}) } }));
           continue;
         }
-        if (j.upload?.kind === "parts") startParts(file, j.mediaId, j.upload, requirementIds);
-        else startTus(file, j.mediaId, j.upload, requirementIds);
+        if (j.upload?.kind === "parts") startParts(file, j.mediaId, j.upload, requirementIds, slot);
+        else startTus(file, j.mediaId, j.upload, requirementIds, slot);
       }
       refresh();
     },
@@ -289,7 +299,19 @@ export function ContributorAssignment(p: {
   const essential = p.cards.filter((c) => c.status === "essential");
   const covered = essential.filter((c) => c.waived || mediaFor(c.id).some((m) => m.status !== "unusable")).length;
   const uploading = Object.values(uploads).some((u) => u.state === "uploading");
-  const unlinked = media.filter((m) => !links.some((l) => l.media_id === m.id));
+  const isSound = (m: MediaRow) => m.role === "voiceover" || m.role === "music";
+  const unlinked = media.filter((m) => !isSound(m) && !links.some((l) => l.media_id === m.id));
+  const soundSection = (p.voiceover || p.music) && (
+    <SoundSection
+      voiceover={p.voiceover}
+      music={p.music}
+      media={media.filter(isSound)}
+      uploads={Object.entries(uploads).filter(([, u]) => u.slot)}
+      onAdd={(f, extra) => addFiles(f, [], extra)}
+      onRetry={retry}
+      onRemove={removeTake}
+    />
+  );
 
   // Inside the demo page the layout already provides <main>.
   const Root = p.simulate ? "div" : "main";
@@ -300,7 +322,7 @@ export function ContributorAssignment(p: {
         <FilePicker label={p.haveFootage ? "Choose files" : "Add several files"} multiple primary={p.haveFootage} onPick={(f) => addFiles(f, [])} />
         {unlinked.length > 0 && <p className="mt-2 text-sm text-ink-soft">{unlinked.length} file(s) added without a shot. That&apos;s fine.</p>}
         {Object.entries(uploads)
-          .filter(([, u]) => u.requirementIds.length === 0)
+          .filter(([, u]) => u.requirementIds.length === 0 && !u.slot)
           .map(([id, u]) => (
             <UploadRow key={id} id={id} u={u} onRetry={retry} />
           ))}
@@ -359,6 +381,8 @@ export function ContributorAssignment(p: {
       )}
 
       {!p.haveFootage && bulk}
+
+      {soundSection}
 
       <section className="mx-3 mt-6 border-t border-line py-4">
         <h2 className="font-medium">Before you finish</h2>
@@ -626,6 +650,66 @@ function TestRecording() {
           </ul>
         )}
       </details>
+    </section>
+  );
+}
+
+function SoundSection(p: {
+  voiceover?: { opening: string; closing: string; notes: string[] };
+  music?: { musicLink?: string | null };
+  media: MediaRow[];
+  uploads: Array<[string, Progress]>;
+  onAdd: (f: FileList, extra: SoundExtra) => void;
+  onRetry: (id: string) => void;
+  onRemove: (id: string) => void;
+}) {
+  const [rights, setRights] = useState(false);
+  const slot = (key: string, rows: MediaRow[]) => (
+    <>
+      {rows.length > 0 && <ul className="mt-2 divide-y divide-line border-y border-line">{rows.map((m) => <MediaFeedback key={m.id} m={m} onRemove={() => p.onRemove(m.id)} />)}</ul>}
+      {p.uploads.filter(([, u]) => u.slot === key).map(([id, u]) => <UploadRow key={id} id={id} u={u} onRetry={p.onRetry} />)}
+    </>
+  );
+  const vo = (part: "opening" | "closing") => p.media.filter((m) => m.role === "voiceover" && (m.description ?? "").endsWith(part));
+  return (
+    <section className="mx-3 mt-6 border-t border-line py-4" data-testid="sound-section">
+      <h2 className="text-base font-bold tracking-tight">Voiceover and music</h2>
+      {p.voiceover && (
+        <div className="mt-3" data-testid="voiceover-slots">
+          <p className="text-sm text-ink-soft">Read each part from the script and record it as its own audio file. Your phone&apos;s voice recorder app is fine.</p>
+          {(["opening", "closing"] as const).map((part) => (
+            <div key={part} className="mt-3 border-l-4 border-ink bg-card p-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-soft">{part === "opening" ? "Opening, before anyone speaks" : "Closing, before the end card"}</p>
+              <p className="mt-1 text-[15px] leading-relaxed" data-testid={`vo-script-${part}`}>{part === "opening" ? p.voiceover!.opening : p.voiceover!.closing}</p>
+              {slot(`vo-${part}`, vo(part))}
+              <FilePicker label={vo(part).length ? `Replace the ${part} recording` : `Upload the ${part} recording`} accept="audio/*,.m4a,.mp3,.wav,.aac" onPick={(f) => p.onAdd(f, { role: "voiceover", part })} />
+            </div>
+          ))}
+          {p.voiceover.notes.length > 0 && (
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-soft">{p.voiceover.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+          )}
+        </div>
+      )}
+      {p.music && (
+        <div className="mt-4" data-testid="music-slot">
+          <p className="text-sm font-semibold">Music</p>
+          {p.music.musicLink ? (
+            <p className="mt-1 text-sm text-ink-soft">The team has added a music link. Upload a file here only if you want to use a different track.</p>
+          ) : (
+            <p className="mt-1 text-sm text-ink-soft">Upload the track to play under the film. It gets quieter whenever someone speaks.</p>
+          )}
+          {slot("music", p.media.filter((m) => m.role === "music"))}
+          <label className="mt-2 flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-ink" checked={rights} onChange={(e) => setRights(e.target.checked)} data-testid="music-rights" />
+            <span>We have the right to use this music in the film (we own it, it is licensed to us, or its licence allows this use).</span>
+          </label>
+          {rights ? (
+            <FilePicker label="Upload music" accept="audio/*,.m4a,.mp3,.wav,.aac" onPick={(f) => p.onAdd(f, { role: "music", rightsConfirmed: true })} />
+          ) : (
+            <p className="mt-2 text-xs text-ink-soft">Tick the box to upload a track.</p>
+          )}
+        </div>
+      )}
     </section>
   );
 }

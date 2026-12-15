@@ -83,13 +83,15 @@ export const AssetSchema = z
   .object({
     id,
     associationId: id,
-    kind: z.enum(["interview", "broll", "still", "graphic"]),
+    /** voiceover and music are sound only: they have no picture and never appear on the video track. */
+    kind: z.enum(["interview", "broll", "still", "graphic", "voiceover", "music"]),
     /** Normalised (mezzanine) media path used for rendering. Originals are preserved elsewhere. */
     path: z.string().min(1),
     durationSec: z.number().positive(),
     hasAudio: z.boolean(),
-    width: z.number().int().positive(),
-    height: z.number().int().positive(),
+    /** Picture size; absent for sound-only assets. */
+    width: z.number().int().positive().optional(),
+    height: z.number().int().positive().optional(),
     label: z.string().max(200).optional(),
     /** True for staged/illustrative or fixture material that must be disclosed. */
     illustrative: z.boolean().default(false),
@@ -135,6 +137,22 @@ export const AmbienceSegmentSchema = z
     gainDb: z.number().min(-40).max(0).default(-18),
   })
   .strict();
+
+/**
+ * Music bed: one track that loops to the film's length, fades in and out, and dips under
+ * every dialogue segment so the words stay clear.
+ */
+export const MusicBedSchema = z
+  .object({
+    id,
+    assetId: id,
+    sourceIn: seconds.default(0),
+    gainDb: z.number().min(-40).max(0).default(-18),
+    /** Extra dip under dialogue. */
+    duckDb: z.number().min(-30).max(0).default(-10),
+  })
+  .strict();
+export type MusicBed = z.infer<typeof MusicBedSchema>;
 
 export const VideoClipSchema = z
   .object({
@@ -223,6 +241,7 @@ export const EdlSchema = z
         video: z.array(VideoClipSchema).min(1).max(400),
         dialogue: z.array(DialogueSegmentSchema).min(1).max(200),
         ambience: z.array(AmbienceSegmentSchema).max(100).default([]),
+        music: z.array(MusicBedSchema).max(1).default([]),
       })
       .strict(),
     captions: z.array(CaptionSchema).max(1000).default([]),

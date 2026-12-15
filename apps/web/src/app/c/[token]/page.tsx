@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { SHOT_LIBRARY, type Brief, type ShotTypeId } from "@studio/core";
+import { SHOT_LIBRARY, StoryRequestSchema, voiceoverScript, type Brief, type ShotTypeId } from "@studio/core";
 import { resolveLink } from "@/lib/contributor";
 import { env } from "@/lib/env";
 import { loadAssignment } from "@/lib/assignment";
@@ -42,6 +42,9 @@ export default async function ContributorPage({ params }: { params: Promise<{ to
       questions: r.shot_type.includes("interview") ? brief.interviewQuestions.filter((q) => r.supports_question_ids.includes(q.id)).map((q) => ({ id: q.id, question: q.question, followUps: q.followUps })) : [],
     };
   });
+  const req = (a.story.request ?? {}) as { voiceover?: boolean; music?: boolean };
+  const parsedReq = StoryRequestSchema.safeParse(a.story.request);
+  const script = brief.voiceover ?? (parsedReq.success ? voiceoverScript(parsedReq.data) : undefined);
   const primary = (a.brand as { colours?: { primary?: string } } | null)?.colours?.primary ?? "#1f2a2e";
   return (
     <ContributorAssignment
@@ -59,6 +62,8 @@ export default async function ContributorPage({ params }: { params: Promise<{ to
       haveFootage={a.haveFootage}
       lastJobStatus={a.lastJob?.status ?? null}
       maxUploadBytes={env.maxUploadBytes}
+      {...(req.voiceover && script ? { voiceover: script } : {})}
+      {...(req.music ? { music: { musicLink: a.story.music_url ?? null } } : {})}
     />
   );
 }

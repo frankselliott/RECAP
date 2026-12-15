@@ -14,6 +14,8 @@ const Flow = z.object({
   headline: z.string().trim().min(3).max(120).optional(),
   organisation: z.string().min(1),
   outputs: z.array(z.enum(OUTPUTS)).min(1).max(4),
+  voiceover: z.boolean().default(false),
+  music: z.boolean().default(false),
   idea: z.string().min(1),
   products: z.array(z.string()).max(6),
   // Written-in things to feature that aren't in the organisation's profile.
@@ -100,6 +102,8 @@ export async function createFromFlow(form: FormData) {
     associationNotes: assoc.production_notes ?? undefined,
     ...(products.length ? { products: products.map((p) => ({ name: p.name, shots: p.shots })) } : {}),
     outputs: f.outputs,
+    ...(f.outputs.includes("video") && f.voiceover ? { voiceover: true } : {}),
+    ...(f.outputs.includes("video") && f.music ? { music: true } : {}),
     storyIdea: idea.name,
     interviewLanguage,
   });

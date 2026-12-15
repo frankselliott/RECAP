@@ -95,6 +95,8 @@ export function validateEdl(input: unknown): ValidationResult {
     if (isCard && clip.assetId) add(p, "brand cards must not reference an asset");
     if (!isCard && !clip.assetId) add(p, "a-roll/b-roll clips must reference an asset");
     if (clip.assetId) {
+      const kind = assets.get(clip.assetId)?.kind;
+      if (kind === "voiceover" || kind === "music") add(`${p}.assetId`, "sound-only assets cannot be shown on the video track");
       checkRange(p, clip.assetId, clip.sourceIn, clip.sourceOut, false);
       if (clip.sourceOut !== undefined) {
         const srcLen = clip.sourceOut - clip.sourceIn;
@@ -119,7 +121,7 @@ export function validateEdl(input: unknown): ValidationResult {
     checkUnique(`${p}.id`, d.id);
     checkRange(p, d.assetId, d.sourceIn, d.sourceOut, true);
     const a = assets.get(d.assetId);
-    if (a && a.kind !== "interview") add(`${p}.assetId`, "dialogue must come from an interview asset");
+    if (a && a.kind !== "interview" && a.kind !== "voiceover") add(`${p}.assetId`, "dialogue must come from an interview or voiceover asset");
     if (d.timelineStart < dEnd - EPS) add(`${p}.timelineStart`, "dialogue segments overlap");
     dEnd = d.timelineStart + (d.sourceOut - d.sourceIn);
     if (dEnd > edl.durationSec + EPS) add(p, "dialogue runs past the end of the film");
@@ -131,6 +133,18 @@ export function validateEdl(input: unknown): ValidationResult {
     checkRange(p, s.assetId, s.sourceIn, s.sourceOut, true);
     if (s.timelineStart + (s.sourceOut - s.sourceIn) > edl.durationSec + EPS) {
       add(p, "ambience runs past the end of the film");
+    }
+  });
+
+  edl.tracks.music.forEach((m, i) => {
+    const p = `tracks.music.${i}`;
+    checkUnique(`${p}.id`, m.id);
+    const a = assets.get(m.assetId);
+    if (!a) add(`${p}.assetId`, `unknown asset ${m.assetId}`);
+    else {
+      if (a.kind !== "music") add(`${p}.assetId`, "the music bed must come from a music asset");
+      if (!a.hasAudio) add(`${p}.assetId`, `asset ${m.assetId} has no audio`);
+      if (m.sourceIn >= a.durationSec) add(`${p}.sourceIn`, "music starts after the end of its file");
     }
   });
 

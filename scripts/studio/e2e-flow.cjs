@@ -38,9 +38,12 @@ const ok = (m) => { pass++; console.log("✓ " + m); };
   assert.equal(await p.getByTestId("output-video").isChecked(), true);
   await p.getByTestId("output-release").check();
   await p.getByTestId("output-social").check();
+  assert.ok(await p.getByTestId("video-extras").isVisible(), "voiceover and music sit under Video");
+  await p.getByTestId("extra-voiceover").check();
+  await p.getByTestId("extra-music").check();
   await p.screenshot({ path: `${OUT}/2-create.png` });
   await p.click('button:has-text("Next: the story")');
-  ok("step 3: tick what to create (video, social media story, web article, media release)");
+  ok("step 3: tick what to create (video, social media story, web article, media release), with voiceover and music under video");
 
   const ideas = await p.getByTestId("idea-list").innerText();
   assert.doesNotMatch(ideas, /Stride|Vietnam/, "story ideas are broad, not organisation-specific");
@@ -87,6 +90,10 @@ const ok = (m) => { pass++; console.log("✓ " + m); };
   assert.match(values, /Vietnamese/, "brief flags subtitles need a fluent checker");
   assert.match(values, /media release/i, "brief lists the media release");
   assert.doesNotMatch(values, /written story for the website/i, "web article not ticked, not listed");
+  assert.equal(await p.getByTestId("vo-editor").count(), 1, "the voiceover script is editable in the brief");
+  assert.ok((await p.getByTestId("vo-edit-opening").inputValue()).length > 10, "an opening line is written");
+  assert.ok(await p.getByTestId("sound-panel").isVisible(), "the story page has a voiceover and music panel");
+  assert.ok(await p.getByTestId("music-url").isVisible(), "a music link can be added");
   await p.screenshot({ path: `${OUT}/7-story.png`, fullPage: true });
   ok("the brief lists only the chosen outputs, the featured shots and the interview language");
 

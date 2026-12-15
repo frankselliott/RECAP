@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { DEFAULT_PLANNER_MODEL, FORMATS, type FormatId } from "@studio/engine";
-import { BRIEF_SYSTEM, BriefSchema, StoryRequestSchema, type BriefGenerator, type StoryRequest } from "./brief.js";
+import { BRIEF_SYSTEM, BriefSchema, StoryRequestSchema, withVoiceover, type BriefGenerator, type StoryRequest } from "./brief.js";
 import { SHOT_LIBRARY } from "./shots.js";
 
 /** Claude acting as a documentary producer. Output is constrained to BriefSchema. */
@@ -39,6 +39,8 @@ export class AnthropicBriefGenerator implements BriefGenerator {
       req.interviewSubjects ? `Possible interview subjects: ${req.interviewSubjects}` : "",
       req.sensitivities ? `Sensitivities: ${req.sensitivities}` : "",
       req.outputs?.length ? `Outputs wanted (list only these in proposedOutputs): ${req.outputs.join(", ")}` : "",
+      req.voiceover ? "Voiceover wanted: write the voiceover field (a short opening read over pictures and a one-line closing), using only facts given here." : "No voiceover: leave the voiceover field out.",
+      req.music ? "Music wanted: the film has a music bed under it; mention it in proposedOutputs." : "",
       req.storyIdea ? `Kind of story: ${req.storyIdea}` : "",
       req.interviewLanguage && req.interviewLanguage !== req.language ? `Interview language: ${req.interviewLanguage}. Write questions in English; note that subtitles need a fluent checker.` : "",
       req.products?.length ? `Products to feature, with suggested shots (use these shot ideas; keep essential shots minimal):\n${req.products.map((p) => `- ${p.name}: ${p.shots.map((sh) => `[${sh.shotType}] ${sh.whatToFilm}`).join(" ")}`).join("\n")}` : "",
@@ -64,6 +66,6 @@ export class AnthropicBriefGenerator implements BriefGenerator {
     if (!brief.shots.some((s) => s.shotType === "medium-interview" && s.status === "essential")) {
       brief.shots.unshift({ id: "s0", shotType: "medium-interview", whatToFilm: SHOT_LIBRARY["medium-interview"].whatToFilm, editorialPurpose: "Carries the story in the speaker's own words.", supportsQuestionIds: brief.interviewQuestions.map((q) => q.id), status: "essential" });
     }
-    return { brief, generator: this.name, model: res.model };
+    return { brief: withVoiceover(brief, req), generator: this.name, model: res.model };
   }
 }

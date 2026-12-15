@@ -44,6 +44,29 @@ export const BrollPlacementSchema = z
   })
   .strict();
 
+/**
+ * A recorded voiceover line: narration that opens the film (before the first interview answer)
+ * or closes it (before the end card). It plays over the listed pictures, never over a face,
+ * because nobody on screen is speaking it.
+ */
+export const VoiceoverPlacementSchema = z
+  .object({
+    id,
+    assetId: id,
+    sourceIn: z.number().nonnegative(),
+    sourceOut: z.number().positive(),
+    position: z.enum(["opening", "closing"]),
+    transcript: z.string().min(1),
+    language: z.string().min(2),
+    words: z.array(WordSchema).optional(),
+    /** Pictures under the narration, in order. With none, a plain brand card is shown. */
+    cover: z
+      .array(z.object({ assetId: id, sourceIn: z.number().nonnegative(), sourceOut: z.number().positive(), framing: z.enum(["fill", "fit"]).default("fill"), purpose: z.string().max(300).optional() }).strict())
+      .default([]),
+  })
+  .strict();
+export type VoiceoverPlacement = z.input<typeof VoiceoverPlacementSchema>;
+
 export const EditorialPlanSchema = z
   .object({
     storyId: id,
@@ -64,6 +87,8 @@ export const EditorialPlanSchema = z
     endCard: z.object({ title: z.string().min(1), subtitle: z.string().optional() }).strict(),
     disclosure: z.string().max(120).optional(),
     claimSources: z.array(z.any()).default([]),
+    voiceover: z.array(VoiceoverPlacementSchema).max(4).default([]),
+    music: z.object({ assetId: id, sourceIn: z.number().nonnegative().default(0), gainDb: z.number().min(-40).max(0).default(-18), duckDb: z.number().min(-30).max(0).default(-10) }).strict().optional(),
   })
   .strict();
 export type EditorialPlan = z.input<typeof EditorialPlanSchema>;
@@ -175,6 +200,44 @@ export function assemble(planInput: EditorialPlan): EdlInput {
     t = len;
   }
 
+  // Narration: its own dialogue segment, over pictures (or a brand card), then a short breath.
+  const layVoiceover = (vo: z.infer<typeof VoiceoverPlacementSchema>) => {
+    const len = snap(vo.sourceOut - vo.sourceIn);
+    if (len < 0.5) return;
+    const start = snap(t);
+    const did = `vo-${vo.id}`;
+    dialogue.push({
+      id: did,
+      assetId: vo.assetId,
+      sourceIn: vo.sourceIn,
+      sourceOut: r3(vo.sourceIn + len),
+      timelineStart: start,
+      editorialPurpose: vo.position === "opening" ? "opening" : "outcome",
+      transcript: vo.transcript.slice(0, 2000),
+      language: vo.language,
+    });
+    const pause = snap(0.3);
+    const total = len + pause;
+    let p = 0;
+    for (const c of vo.cover) {
+      if (p >= total - 1e-6) break;
+      const asset = assets.get(c.assetId);
+      if (!asset) continue;
+      const room = Math.min(c.sourceOut, asset.durationSec) - c.sourceIn;
+      const l = snap(Math.min(room, total - p));
+      if (l < 1 / fps) continue;
+      pushVideo({ assetId: c.assetId, sourceIn: c.sourceIn, sourceOut: r3(c.sourceIn + l), timelineStart: r3(start + p), timelineEnd: r3(start + p + l), role: "b-roll", framing: c.framing, editorialPurpose: c.purpose ?? "Pictures under the voiceover" });
+      p = snap(p + l);
+    }
+    // Not enough pictures: the rest is a plain brand card rather than a face that isn't speaking.
+    if (p < total - 1e-6) pushVideo({ timelineStart: r3(start + p), timelineEnd: r3(start + total), role: "title-card", sourceIn: 0 });
+    chunkCaptions({ id: vo.id, assetId: vo.assetId, sourceIn: vo.sourceIn, sourceOut: vo.sourceIn + len, purpose: "context", transcript: vo.transcript, language: vo.language, ...(vo.words ? { words: vo.words } : {}) }, start, plan.brand.captions.maxCharsPerLine, plan.brand.captions.maxLines).forEach((c) =>
+      captions.push({ id: nid("cap"), start: c.start, end: c.end, text: c.text, dialogueId: did }),
+    );
+    t = snap(start + total);
+  };
+  plan.voiceover.filter((v) => v.position === "opening").forEach(layVoiceover);
+
   const firstSeen = new Set<string>();
   plan.excerpts.forEach((ex, k) => {
     const len = snap(ex.sourceOut - ex.sourceIn);
@@ -277,6 +340,8 @@ export function assemble(planInput: EditorialPlan): EdlInput {
     }
   });
 
+  plan.voiceover.filter((v) => v.position === "closing").forEach(layVoiceover);
+
   const endLen = snap(plan.brand.endCard.durationSec);
   pushVideo({ timelineStart: r3(t), timelineEnd: r3(t + endLen), role: "end-card", sourceIn: 0 });
   graphics.push({ id: nid("end"), kind: "end-card-text", start: r3(t), end: r3(t + endLen), primaryText: plan.endCard.title, secondaryText: plan.endCard.subtitle });
@@ -297,7 +362,7 @@ export function assemble(planInput: EditorialPlan): EdlInput {
     brand: plan.brand,
     output: plan.output,
     assets: plan.assets as Asset[],
-    tracks: { video, dialogue, ambience },
+    tracks: { video, dialogue, ambience, music: plan.music ? [{ id: "music1", ...plan.music }] : [] },
     captions,
     graphics,
     claimSources: plan.claimSources,

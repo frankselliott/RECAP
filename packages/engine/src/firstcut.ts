@@ -6,6 +6,9 @@ import { checkMaterial, type MaterialReport } from "./checks.js";
 import { PlanningError, type Planner, type PlanResult, type StoryContext, type SupportingInput, type InterviewInput } from "./editorial.js";
 import { normalise } from "./normalize.js";
 import { renderEdl, type RenderResult } from "./render.js";
+import { probe } from "./probe.js";
+import { hashFile } from "./normalize.js";
+import { FFMPEG, runOk } from "./proc.js";
 import type { Asset, BrandProfile } from "./schema.js";
 import { detectOpeningGraphic } from "./slate.js";
 import { transcribeCached, type Transcriber, type Transcript } from "./transcribe.js";
@@ -21,7 +24,9 @@ import { validateEdl } from "./validate.js";
 export interface UploadedFile {
   id: string;
   path: string;
-  role: "interview" | "supporting";
+  role: "interview" | "supporting" | "voiceover" | "music";
+  /** Voiceover: which line of the script this recording is. */
+  part?: "opening" | "closing";
   /** Interview: who is speaking. */
   speaker?: { name: string; role?: string };
   /** Supporting: what the clip shows / which shot-list item it answers. */
@@ -48,6 +53,8 @@ export interface FirstCutOptions {
   minSpeechSec?: number;
   /** Checks the interview is about this story before cutting. "no" holds the cut unless overridden. */
   fit?: { checker: FitChecker; organisation?: string; featuring?: string[]; override?: boolean };
+  /** The brief's voiceover script, used for captions if a recording can't be transcribed. */
+  voiceoverScript?: { opening?: string; closing?: string };
 }
 
 export interface FirstCutReport {
@@ -64,6 +71,8 @@ export interface FirstCutReport {
   verification: VerificationItem[];
   /** Interview openings that were skipped because they looked like a title card, slate or black. */
   openingSkipped: Array<{ id: string; untilSec: number; reason: "black" | "title-card" }>;
+  /** Voiceover lines and music used in the cut, and any sound file that couldn't be used. */
+  sound?: { voiceover: Array<{ id: string; part: "opening" | "closing"; seconds: number; captions: "transcript" | "script" }>; music?: { id: string }; skipped: Array<{ id: string; reason: string }> };
   /** Whether the interview matches the brief, and whether an editor chose to cut it anyway. */
   fit?: FitResult & { overridden?: boolean };
   error?: string;
@@ -88,6 +97,7 @@ export async function runFirstCut(o: FirstCutOptions): Promise<FirstCutReport> {
     // 1. Automatic material checks.
     const usable: Array<{ up: UploadedFile; asset: Asset }> = [];
     for (const up of o.uploads) {
+      if (up.role === "voiceover" || up.role === "music") continue;
       const chk = await checkMaterial(up.path, { expectSpeech: up.role === "interview" });
       report.checks.push({ id: up.id, role: up.role, usable: chk.usable, findings: chk.findings });
       if (!chk.usable) continue;
@@ -166,6 +176,7 @@ export async function runFirstCut(o: FirstCutOptions): Promise<FirstCutReport> {
       supporting,
       ...(o.disclosure || anyIllustrative ? { disclosure: o.disclosure ?? "Illustrative material" } : {}),
     });
+    await addSound(o, root, planned.plan, usable.filter((u) => u.up.role === "supporting").map((u) => u.asset), report);
     report.planner = { ...planned.provenance, issues: planned.issues, centralQuestion: planned.selection.centralQuestion, angle: planned.selection.angle };
     await writeFile(join(outRoot, "editorial-plan.json"), JSON.stringify(planned.plan, null, 2));
     report.verification = checkConsistency({
@@ -194,5 +205,75 @@ export async function runFirstCut(o: FirstCutOptions): Promise<FirstCutReport> {
     report.error = e instanceof Error ? e.message : String(e);
     if (e instanceof PlanningError) report.needs.push(...e.issues);
     return await finish();
+  }
+}
+
+/**
+ * Voiceover and music: sound-only files, converted to plain WAV in the association's cache.
+ * Voiceover lines are transcribed for captions (the brief's script is the fallback) and play
+ * over supporting pictures that the interview cut doesn't already use.
+ */
+async function addSound(o: FirstCutOptions, root: string, plan: PlanResult["plan"], pictures: Asset[], report: FirstCutReport) {
+  const sound = o.uploads.filter((u) => u.role === "voiceover" || u.role === "music");
+  if (!sound.length) return;
+  report.sound = { voiceover: [], skipped: [] };
+  const prepared: Array<{ up: UploadedFile; asset: Asset }> = [];
+  for (const up of sound) {
+    const info = await probe(up.path).catch(() => null);
+    if (!info?.audio || info.durationSec < 1) {
+      report.sound.skipped.push({ id: up.id, reason: "No usable sound in this file." });
+      continue;
+    }
+    const dir = join(root, ".cache", "audio");
+    await mkdir(dir, { recursive: true });
+    const out = join(dir, `${(await hashFile(up.path)).slice(0, 32)}.wav`);
+    await runOk(FFMPEG, ["-hide_banner", "-y", "-v", "error", "-nostdin", "-i", up.path, "-vn", "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", "-t", "600", out]);
+    const p = await probe(out);
+    prepared.push({ up, asset: { id: up.id, associationId: o.story.associationId, kind: up.role === "music" ? "music" : "voiceover", path: relative(root, out), durationSec: p.durationSec, hasAudio: true, ...(up.description ? { label: up.description.slice(0, 200) } : {}), illustrative: !!up.illustrative } });
+  }
+  const used = new Set((plan.broll ?? []).map((b) => b.assetId));
+  // Pictures for narration: unused supporting clips first, then the rest, in short cuts.
+  const order = [...pictures.filter((a) => !used.has(a.id)), ...pictures.filter((a) => used.has(a.id))].filter((a) => a.kind === "broll" || a.kind === "still");
+  let next = 0;
+  const cover = (seconds: number) => {
+    const out: Array<{ assetId: string; sourceIn: number; sourceOut: number; framing: "fill" | "fit"; purpose: string }> = [];
+    let left = seconds + 0.3;
+    for (let guard = 0; left > 0.05 && order.length && guard < 40; guard++) {
+      const a = order[next++ % order.length]!;
+      const take = Math.min(4, left, a.durationSec);
+      const from = a.kind === "still" ? 0 : Math.max(0, Math.min(a.durationSec - take, a.durationSec * 0.2));
+      out.push({ assetId: a.id, sourceIn: Math.round(from * 1000) / 1000, sourceOut: Math.round((from + take) * 1000) / 1000, framing: (a.height ?? 0) > (a.width ?? 0) ? "fit" : "fill", purpose: "Pictures under the voiceover" });
+      left -= take;
+    }
+    return out;
+  };
+  const vos = prepared.filter((x) => x.up.role === "voiceover");
+  for (const [i, { up, asset }] of vos.entries()) {
+    const part = up.part ?? (vos.length > 1 && i === vos.length - 1 ? "closing" : "opening");
+    if (plan.voiceover?.some((v) => v.position === part)) {
+      report.sound.skipped.push({ id: up.id, reason: `There is already a ${part} voiceover; the newest upload is used.` });
+      continue;
+    }
+    const tr = await transcribeCached(o.transcriber, resolve(root, asset.path), join(root, ".cache", "transcripts"), { language: up.language ?? o.story.language }).catch(() => null);
+    const words = tr?.words ?? [];
+    const script = part === "opening" ? o.voiceoverScript?.opening : o.voiceoverScript?.closing;
+    const text = words.length ? words.map((w) => w.text).join(" ") : script?.trim();
+    // Trim silence before and after the line, keeping a little air.
+    const sourceIn = words.length ? Math.max(0, words[0]!.start - 0.15) : 0;
+    const sourceOut = words.length ? Math.min(asset.durationSec, words[words.length - 1]!.end + 0.35) : asset.durationSec;
+    if (!text) {
+      report.sound.skipped.push({ id: up.id, reason: "No words could be heard in this voiceover, and the brief has no script for it." });
+      continue;
+    }
+    const len = Math.min(sourceOut - sourceIn, 60);
+    plan.assets.push(asset);
+    plan.voiceover = [...(plan.voiceover ?? []), { id: `vo${i + 1}`, assetId: asset.id, sourceIn, sourceOut: sourceIn + len, position: part, transcript: text, language: tr?.language ?? o.story.language ?? "en", ...(words.length ? { words: words.map((w) => ({ start: w.start, end: w.end, text: w.text })) } : {}), cover: cover(len) }];
+    report.sound.voiceover.push({ id: up.id, part, seconds: Math.round(len * 10) / 10, captions: words.length ? "transcript" : "script" });
+  }
+  const music = prepared.filter((x) => x.up.role === "music").at(-1);
+  if (music) {
+    plan.assets.push(music.asset);
+    plan.music = { assetId: music.asset.id, sourceIn: 0, gainDb: -18, duckDb: -10 };
+    report.sound.music = { id: music.up.id };
   }
 }
