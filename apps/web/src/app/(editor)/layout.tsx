@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ConceptFooter, ConceptTag } from "@/components/concept";
+import { NavLink } from "@/components/nav-link";
 import { redirect } from "next/navigation";
 import { processingStatus } from "@/lib/processing";
 import { requireUser, userClient } from "@/lib/supabase/server";
@@ -39,10 +40,10 @@ export default async function EditorLayout({ children }: { children: React.React
             )}
           </div>
           <nav className="flex w-full gap-4 overflow-x-auto text-white/80 sm:w-auto">
-            <Link href="/overview" className="hover:text-white">Overview</Link>
-            <Link href="/week" className="hover:text-white">This week</Link>
-            <Link href="/stories/new" className="hover:text-white">New story</Link>
-            <Link href="/settings/associations" className="hover:text-white">Organisations</Link>
+            <NavLink href="/overview" className="hover:text-white">Overview</NavLink>
+            <NavLink href="/week" className="hover:text-white">This week</NavLink>
+            <NavLink href="/stories/new" className="hover:text-white">New story</NavLink>
+            <NavLink href="/settings/associations" className="hover:text-white">Organisations</NavLink>
           </nav>
           {proc && (
             <span
