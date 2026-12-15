@@ -100,3 +100,11 @@ describe("film size cap", () => {
     expect(videoBitrateCap(60, { RENDER_MAX_BYTES: String(100 * 1024 * 1024) })).toBe(8000);
   });
 });
+
+describe("film size cap on R2", () => {
+  it("allows sharper films when storage is R2", async () => {
+    const { videoBitrateCap } = await import("../src/render.js");
+    expect(videoBitrateCap(93, { STORAGE_DRIVER: "r2" })).toBeGreaterThan(videoBitrateCap(93, {}) * 3);
+    expect(((videoBitrateCap(93, { STORAGE_DRIVER: "r2" }) + 160) * 1000 * 93) / 8).toBeLessThan(80 * 1024 * 1024);
+  });
+});

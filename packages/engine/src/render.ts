@@ -60,11 +60,13 @@ export function edlHash(edl: Edl): string {
  */
 /**
  * Highest video bitrate (kbit/s) that keeps a film of `durationSec` under RENDER_MAX_BYTES
- * (default 22 MB, so both films and the extras fit one 50 MB package on Supabase Free),
+ * (default 22 MB, so both films and the extras fit one 50 MB package on Supabase Free; 80 MB on R2),
  * after 160 kbit/s of audio and an 8 % margin. Never below 600 or above 8000.
  */
 export function videoBitrateCap(durationSec: number, env: Record<string, string | undefined> = process.env): number {
-  const maxBytes = Number(env.RENDER_MAX_BYTES ?? 22 * 1024 * 1024) || 22 * 1024 * 1024;
+  // On R2 there's no 50 MB object cap, so films can be sharper; still small enough to start fast on a phone.
+  const fallback = (env.STORAGE_DRIVER === "r2" ? 80 : 22) * 1024 * 1024;
+  const maxBytes = Number(env.RENDER_MAX_BYTES ?? fallback) || fallback;
   const kbps = Math.floor(((maxBytes * 8 * 0.92) / Math.max(1, durationSec) - 160_000) / 1000);
   return Math.max(600, Math.min(8000, kbps));
 }
