@@ -32,12 +32,16 @@ const ok = (m) => { pass++; console.log(`  ✓ ${m}`); };
   }
   assert.match(await p.getByTestId("disclosure").innerText(), /independent working prototype/i);
   assert.match(await p.getByTestId("disclosure").innerText(), /not a RECAP product/i);
+  assert.match(await p.getByTestId("disclosure").innerText(), /developed in response to RECAP.s communications pilot/i);
   assert.equal(await p.locator('img[src*="logo"]').count(), 0, "no logos on the front door");
   ok("front door: purpose, sample story, how it works and the disclosure above the fold");
 
   // Sample story: honest label, film, running order seeks, both shapes, the editor's notes.
   await Promise.all([p.waitForURL(/\/sample$/), p.getByTestId("cta-sample").click()]);
   assert.match(await p.getByTestId("sample-disclosure").innerText(), /fictional.*synthetic.*drawings/s);
+  // The real places under the drawings are credited, with their licences.
+  const credits = await p.getByTestId("credits").textContent();
+  for (const l of ["CC BY 3.0", "CC BY-SA 4.0", "CC0"]) assert.ok(credits.includes(l), `credit for ${l}`);
   const video = p.getByTestId("sample-video");
   assert.ok(await video.isVisible());
   await p.locator('ol[aria-label^="Running order"] button').nth(2).click();

@@ -50,7 +50,7 @@ const WEEK = [
 
 const STATUS = [
   { what: "Brief from a few lines, filming link, clip checks, first cut, revisions, captions, package", state: "Working", note: "In the studio now. In the open demo, new stories and first cuts are limited each day." },
-  { what: "Sample story on this site", state: "Snapshot", note: "A copy of a real run, with a fictional technician, a synthetic voice and sketches in place of footage. Visitors start no processing." },
+  { what: "Sample story on this site", state: "Snapshot", note: "A copy of a real run, with a fictional technician, a synthetic voice, and drawings over openly licensed stills in place of footage. Visitors start no processing." },
   { what: "Filming guide on this site", state: "Uploads off", note: "The real contributor screen. Clips you pick stay on your device." },
   { what: "Branded social cards from Canva", state: "Built, off in the demo", note: "Uses each association's own Canva template once a person has checked it. Needs a Canva account, so it is closed here." },
   { what: "Captions in the story's language", state: "Working, needs a fluent check", note: "Machine-translated and marked for a fluent speaker to check before approval." },

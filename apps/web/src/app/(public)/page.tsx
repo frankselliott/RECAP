@@ -24,14 +24,14 @@ export default async function Home() {
             <Link href="/how-it-works" className={btnSecondary}>How it works</Link>
           </div>
           <p className="mt-5 max-w-xl text-sm text-ink-soft" data-testid="disclosure">
-            An independent working prototype, built in response to RECAP&apos;s communications pilot. It is not a RECAP product, and RECAP has not reviewed it.
+            An independent working prototype developed in response to RECAP&apos;s communications pilot. It is not a RECAP product, and RECAP has not commissioned or endorsed it.
           </p>
         </div>
         {s && (
           <figure>
             <video src={sampleFile(s.files_.film16x9)} poster={sampleFile("poster.jpg")} controls playsInline preload="none" className="aspect-video w-full bg-night-950" aria-label={`Sample film: ${s.title}`} />
             <figcaption className="mt-2 text-sm text-ink-soft">
-              Sample: {s.title}, {clock(s.cut.soundSec)}. Sketched, with a fictional technician and a synthetic voice.
+              Sample: {s.title}, {clock(s.cut.soundSec)}. Hand-drawn over real places, with a fictional technician and a synthetic voice.
             </figcaption>
           </figure>
         )}

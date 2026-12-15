@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Turns the PNG frames into clips: 8 drawings a second, looped. The interview clip carries the voice.
+# The voice is a Piper TTS voice (en_US "joe", CC0 dataset); see voice.sh.
 # Usage: scripts/studio/sketch/make-clips.sh <work-dir> <voice-audio-file>
 set -euo pipefail
 W=${1:-/tmp/sketch}; VOICE=$2
