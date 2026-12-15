@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FFMPEG, runOk } from "../src/proc.js";
-import { probe } from "../src/probe.js";
+import { pictureEndSec, probe } from "../src/probe.js";
 import { buildSegmentArgs, seekFor } from "../src/render.js";
 import type { Edl } from "../src/schema.js";
 import { ROOT } from "./fixture-plan.js";
@@ -23,6 +23,10 @@ describe("picture length", () => {
     const p = await probe(src);
     expect(p.durationSec).toBeGreaterThan(4.5);
     expect(p.video?.durationSec ?? 0).toBeLessThan(2.5);
+    // Measured from the packets themselves, not the declared duration.
+    const end = await pictureEndSec(src);
+    expect(end).toBeGreaterThan(1.9);
+    expect(end).toBeLessThan(2.1);
 
     const edl = {
       output: { width: 640, height: 360, fps: 25 },
