@@ -8,23 +8,23 @@ const PATHS = [
     id: "recap",
     label: "RECAP team",
     lead: "Tell a story about any member or partner.",
-    steps: ["Pick the organisation and what to make", "Approve the brief and send one filming link", "Review the first cut, then the organisation signs off"],
+    steps: ["Pick the organisation and what to make", "Check the brief, then send one filming link", "Review the first cut; the organisation signs off"],
   },
   {
     id: "member",
     label: "A member organisation",
     lead: "Tell your own story.",
-    steps: ["Answer a few questions about your news", "RECAP's editor checks the brief before anyone films", "Film on a phone, guided shot by shot, and approve the film"],
+    steps: ["Answer a few questions about your news", "RECAP's editor checks the brief before anyone films", "Film on a phone, guided shot by shot, then approve the film"],
   },
 ] as const;
 
-/** The front door: choose a side first, then the new-story flow starts with that choice made. */
+/** The studio's start: choose a side first, then the new-story flow starts with that choice made. The public front door is "/". */
 export default function Start() {
   return (
     <main id="main" className="mx-auto max-w-4xl">
       <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-soft">Story Studio</p>
       <h1 className="mt-1 text-3xl font-bold tracking-tight md:text-4xl">Who are you making this story as?</h1>
-      <p className="mt-3 max-w-2xl text-ink-soft">From a story idea to a brief, a filming link and a branded first cut. Pick a side to start; you can switch to see the other one.</p>
+      <p className="mt-3 max-w-2xl text-ink-soft">Start a story from either side. You can come back and try the other one.</p>
       <div className="mt-8 grid border-y border-line sm:grid-cols-2 sm:divide-x sm:divide-line" role="list">
         {PATHS.map((p) => (
           <Link key={p.id} href={`/stories/new?as=${p.id}`} role="listitem" data-testid={`start-${p.id}`} className="group block px-1 py-6 hover:bg-card sm:px-6">
@@ -41,7 +41,7 @@ export default function Start() {
         ))}
       </div>
       <p className="mt-6 text-sm text-ink-soft">
-        Or look around: <Link href="/week" className="underline">stories in progress</Link> · <Link href="/overview" className="underline">every organisation</Link> · <Link href="/demo" className="underline">a finished example</Link>
+        Or look around: <Link href="/week" className="underline">stories in progress</Link> · <Link href="/overview" className="underline">every organisation</Link> · <Link href="/sample" className="underline">the sample story</Link>
       </p>
       {env.openDemo && (
         <p className="mt-8 border-l-4 border-ochre pl-3 text-sm text-ink-soft" data-testid="open-demo-note">

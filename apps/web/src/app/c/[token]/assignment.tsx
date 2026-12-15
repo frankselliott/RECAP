@@ -88,6 +88,10 @@ export function ContributorAssignment(p: {
   const [consent, setConsent] = useState(false);
   const [submit, setSubmit] = useState<{ state: "idle" | "sending" | "started" | "missing" | "already"; missing?: string[] }>({ state: p.submittedAt && p.lastJobStatus ? "started" : "idle" });
   const [online, setOnline] = useState(true);
+  // Professional crews see the short version: no beginner tips, technical notes shown inline.
+  const [pro, setPro] = useState(false);
+  useEffect(() => setPro(localStorage.getItem("studio-pro") === "1"), []);
+  const togglePro = () => setPro((v) => { localStorage.setItem("studio-pro", v ? "0" : "1"); return !v; });
   const api = `/api/contributor/${p.token}`;
   const active = useRef<Record<string, { start: () => void }>>({});
 
@@ -298,6 +302,8 @@ export function ContributorAssignment(p: {
   const mediaFor = (reqId: string) => media.filter((m) => links.some((l) => l.requirement_id === reqId && l.media_id === m.id));
   const essential = p.cards.filter((c) => c.status === "essential");
   const covered = essential.filter((c) => c.waived || mediaFor(c.id).some((m) => m.status !== "unusable")).length;
+  const stillNeeded = essential.map((c, i) => ({ c, n: i + 1 })).filter(({ c }) => !c.waived && !mediaFor(c.id).some((m) => m.status !== "unusable"));
+  const received = media.filter((m) => m.status !== "unusable" && m.status !== "uploading").length;
   const uploading = Object.values(uploads).some((u) => u.state === "uploading");
   const isSound = (m: MediaRow) => m.role === "voiceover" || m.role === "music";
   const unlinked = media.filter((m) => !isSound(m) && !links.some((l) => l.media_id === m.id));
@@ -317,9 +323,9 @@ export function ContributorAssignment(p: {
   const Root = p.simulate ? "div" : "main";
   const bulk = (
       <section className={p.haveFootage ? "mx-3 mt-4 border-y-2 border-ink py-4" : "mx-3 mt-6 border-t border-line py-4"} data-testid="bulk-upload">
-        <h2 className={p.haveFootage ? "text-xl font-bold tracking-tight" : "font-medium"}>{p.haveFootage ? "Add your footage" : "Delivering lots of files?"}</h2>
-        <p className="mt-1 text-sm text-ink-soft">{p.haveFootage ? "Add the interview and any other clips in one go. Clips are matched to the shot list below automatically; you don’t need to label each one." : "Film crews and editors can add everything at once. The team will sort clips to shots; you don’t need to label each one."}</p>
-        <FilePicker label={p.haveFootage ? "Choose files" : "Add several files"} multiple primary={p.haveFootage} onPick={(f) => addFiles(f, [])} />
+        <h2 className={p.haveFootage ? "text-xl font-bold tracking-tight" : "font-medium"}>{p.haveFootage ? "Add your footage" : "Something we didn’t ask for?"}</h2>
+        <p className="mt-1 text-sm text-ink-soft">{p.haveFootage ? "Add the interview and any other clips in one go. Clips are matched to the shot list below automatically; you don’t need to label each one." : "Filmed a better moment than the list, or delivering a crew’s files? Add them here. The editor sorts clips to shots, so you don’t need to label each one."}</p>
+        <FilePicker label={p.haveFootage ? "Choose files" : "Add other footage"} multiple primary={p.haveFootage} onPick={(f) => addFiles(f, [])} />
         {unlinked.length > 0 && <p className="mt-2 text-sm text-ink-soft">{unlinked.length} file(s) added without a shot. That&apos;s fine.</p>}
         {Object.entries(uploads)
           .filter(([, u]) => u.requirementIds.length === 0 && !u.slot)
@@ -337,33 +343,45 @@ export function ContributorAssignment(p: {
         {p.illustrative && !p.simulate && <p className="mt-2 inline-block rounded bg-ochre-soft px-2 py-0.5 text-xs font-medium">Illustrative demonstration assignment</p>}
         {p.simulate && <p className="mt-2 rounded border border-ochre bg-ochre-soft p-2 text-xs [@media(max-height:700px)]:p-1.5">Simulated demo: pick any video or photo to see what a contributor sees. Nothing is uploaded, stored or processed; files stay on this device.</p>}
         <p className="mt-2 text-sm font-medium" data-testid="time-estimate">{essential.length} essential shot{essential.length === 1 ? "" : "s"}{p.haveFootage ? "" : ` · about ${Math.max(10, essential.length * 5 + 5)} minutes`}</p>
-        {!p.haveFootage && <p className="mt-1 text-xs"><a href="/guide/mobile-filming" target="_blank" className="underline">New to filming on a phone? The 2-minute guide</a></p>}
+        {!p.haveFootage && !pro && <p className="mt-1 text-xs"><a href="/guide/mobile-filming" target="_blank" className="underline">New to filming on a phone? The 2-minute guide</a></p>}
         <details className="mt-2 text-[15px] leading-relaxed text-ink-soft [@media(max-height:700px)]:text-sm">
           <summary className="cursor-pointer">{firstSentence(p.summary)}</summary>
           <p className="mt-1">{p.summary}</p>
         </details>
-        <div className="mt-4 [@media(max-height:700px)]:mt-2" aria-live="polite">
-          <div className="flex justify-between text-sm">
-            <span className="font-medium">What to film</span>
-            <span>
-              {covered} of {essential.length} essential shots added
-            </span>
-          </div>
-          <div className="mt-1.5 h-2 rounded-full bg-line">
+        <div className="mt-4 [@media(max-height:700px)]:mt-2" aria-live="polite" data-testid="progress">
+          <p className="text-base font-semibold" data-testid="progress-count">
+            {covered} of {essential.length} essential shot{essential.length === 1 ? "" : "s"} received
+          </p>
+          <div className="mt-1.5 h-2 rounded-full bg-line" aria-hidden="true">
             <div className="h-2 rounded-full transition-all" style={{ width: `${essential.length ? (covered / essential.length) * 100 : 100}%`, background: p.brandColour }} />
           </div>
+          {stillNeeded.length > 0 ? (
+            <p className="mt-1.5 text-sm" data-testid="still-needed">
+              <span className="font-medium">Still needed:</span> {stillNeeded.map(({ c, n }) => `${n}. ${c.title.toLowerCase()}`).join(" · ")}
+            </p>
+          ) : (
+            <p className="mt-1.5 text-sm font-medium text-ok" data-testid="all-received">Every essential shot is in. Add extras if you have time, then press I&apos;ve finished. The editor still watches every clip before using it.</p>
+          )}
         </div>
+        {!p.haveFootage && (
+          <button type="button" onClick={togglePro} aria-pressed={pro} className="mt-3 inline-flex items-center gap-2 rounded-full border border-line px-3 py-1.5 text-sm" data-testid="pro-toggle">
+            <span aria-hidden="true" className={`inline-block h-3 w-3 rounded-full border border-ink ${pro ? "bg-ink" : ""}`} />
+            I film professionally: show the short version
+          </button>
+        )}
         {!online && <p className="mt-3 rounded bg-alert-soft px-3 py-2 text-sm">You are offline. Uploads will continue when you reconnect.</p>}
       </header>
 
-      {p.haveFootage ? bulk : <TestRecording />}
+      {submit.state === "started" && <Finished simulate={!!p.simulate} received={received} />}
+
+      {p.haveFootage ? bulk : !pro && <TestRecording />}
 
       {/* The shots we can't make the film without come first and large; the rest wait under "if you have time". */}
       <h2 className="mx-3 text-base font-bold leading-6 tracking-tight" data-testid="must-have">{essential.length} shot{essential.length === 1 ? "" : "s"} we need</h2>
       <ol className="mt-2 space-y-4 px-3">
         {p.cards.filter((c) => c.status === "essential").map((c, i) => (
           <li key={c.id}>
-            <ShotCard card={c} index={i + 1} media={mediaFor(c.id)} uploads={Object.entries(uploads).filter(([, u]) => u.requirementIds.includes(c.id))} onAdd={(f) => addFiles(f, [c.id])} onRetry={retry} onRemove={removeTake} />
+            <ShotCard pro={pro} card={c} index={i + 1} media={mediaFor(c.id)} uploads={Object.entries(uploads).filter(([, u]) => u.requirementIds.includes(c.id))} onAdd={(f) => addFiles(f, [c.id])} onRetry={retry} onRemove={removeTake} />
           </li>
         ))}
       </ol>
@@ -373,7 +391,7 @@ export function ContributorAssignment(p: {
           <ol className="mt-3 space-y-4">
             {p.cards.filter((c) => c.status !== "essential").map((c, i) => (
               <li key={c.id}>
-                <ShotCard card={c} index={essential.length + i + 1} media={mediaFor(c.id)} uploads={Object.entries(uploads).filter(([, u]) => u.requirementIds.includes(c.id))} onAdd={(f) => addFiles(f, [c.id])} onRetry={retry} onRemove={removeTake} />
+                <ShotCard pro={pro} card={c} index={essential.length + i + 1} media={mediaFor(c.id)} uploads={Object.entries(uploads).filter(([, u]) => u.requirementIds.includes(c.id))} onAdd={(f) => addFiles(f, [c.id])} onRetry={retry} onRemove={removeTake} />
               </li>
             ))}
           </ol>
@@ -397,7 +415,7 @@ export function ContributorAssignment(p: {
             <p className="mt-1">Still needed: {submit.missing?.join("; ")}</p>
           </div>
         )}
-        {submit.state === "started" && <p className="mt-3 rounded bg-ok-soft p-3 text-sm">{p.simulate ? "In the real app the editorial team would be told now and would check the footage. This demo uploaded and processed nothing: your files never left this device." : "Thank you, we\u2019ve got it. The team will check it and be in touch. You can come back to add another take."}</p>}
+        {submit.state === "started" && <p className="mt-3 rounded bg-ok-soft p-3 text-sm">{p.simulate ? "Sent (in the demo, nothing left this device)." : "Sent. You can come back to this link to add another take."}</p>}
         {submit.state === "already" && <p className="mt-3 rounded bg-ok-soft p-3 text-sm">We already have this footage and the team is checking it. Add a new take first if you want to change something.</p>}
       </section>
 
@@ -421,25 +439,44 @@ export function ContributorAssignment(p: {
   );
 }
 
-function ShotCard(props: { card: ShotCardData; index: number; media: MediaRow[]; uploads: Array<[string, Progress]>; onAdd: (f: FileList) => void; onRetry: (id: string) => void; onRemove: (id: string) => void }) {
+/** Where one shot stands, in the contributor's words. Uploading is not the same as approved. */
+function shotState(c: ShotCardData, media: MediaRow[], uploads: Array<[string, Progress]>): { label: string; tone: "todo" | "busy" | "ok" | "fix" } {
+  if (c.waived) return { label: "Not needed now", tone: "ok" };
+  if (uploads.some(([, u]) => u.state === "uploading")) return { label: "Uploading", tone: "busy" };
+  const usable = media.filter((m) => m.status !== "unusable");
+  if (!usable.length) return media.length ? { label: "Needs another take", tone: "fix" } : { label: "Not filmed yet", tone: "todo" };
+  if (usable.some((m) => m.status === "checked" && !(m.check_report?.findings ?? []).length)) return { label: "Received · looks good", tone: "ok" };
+  if (usable.some((m) => m.status === "checked")) return { label: "Received · see note", tone: "ok" };
+  return { label: "Received · checking", tone: "busy" };
+}
+
+const SIDEWAYS = new Set(["wide-establishing", "medium-interview", "close-interview", "activity", "detail", "infrastructure", "context"]);
+
+function ShotCard(props: { pro: boolean; card: ShotCardData; index: number; media: MediaRow[]; uploads: Array<[string, Progress]>; onAdd: (f: FileList) => void; onRetry: (id: string) => void; onRemove: (id: string) => void }) {
   const c = props.card;
   const done = c.waived || props.media.some((m) => m.status !== "unusable");
+  const st = shotState(c, props.media, props.uploads);
+  const len = c.duration.ideal >= 60 ? `${Math.max(1, Math.round(c.duration.min / 60))}–${Math.round(c.duration.ideal / 60)} min` : `${c.duration.min}–${c.duration.ideal} s`;
   return (
     <article className={`overflow-hidden rounded-lg border bg-card ${done ? "border-ok/40" : "border-line"}`} aria-labelledby={`shot-${c.id}`}>
-      <div className="grid grid-cols-[112px_1fr] gap-3 p-3">
+      <div className={`grid gap-3 p-3 ${props.pro ? "grid-cols-[64px_1fr]" : "grid-cols-[112px_1fr]"}`}>
+        {/* What a good shot looks like: an original framing sketch, not a photo to copy. */}
         <div className="shot-diagram rounded" dangerouslySetInnerHTML={{ __html: c.diagram }} />
         <div>
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-ink-soft">{props.index}</span>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-mono text-ink-soft">{props.index}</span>
             <span className={`rounded px-1.5 py-0.5 font-medium ${c.status === "essential" ? "bg-ink text-white" : "bg-line"}`}>{STATUS_LABEL[c.status]}</span>
-            {done && <span className="font-medium text-ok">✓ Added</span>}
+            <span data-testid="shot-state" className={`inline-flex items-center gap-1 font-medium ${st.tone === "ok" ? "text-ok" : st.tone === "fix" ? "text-alert" : st.tone === "busy" ? "text-ink" : "text-ink-soft"}`}>
+              <span aria-hidden="true" className={`h-2 w-2 rounded-full ${st.tone === "ok" ? "bg-green-500" : st.tone === "fix" ? "bg-alert" : st.tone === "busy" ? "bg-night-700" : "border border-ink-soft"}`} />
+              {st.label}
+            </span>
           </div>
-          <h2 id={`shot-${c.id}`} className="mt-1 font-medium leading-snug">
+          <h2 id={`shot-${c.id}`} className="mt-1 font-semibold leading-snug">
             {c.title}
           </h2>
           <p className="mt-1 text-sm leading-snug">{c.whatToFilm}</p>
-          <p className="mt-1 text-xs text-ink-soft">
-            About {c.duration.ideal >= 60 ? `${Math.round(c.duration.ideal / 60)} min` : `${c.duration.ideal} s`}
+          <p className="mt-1 text-xs text-ink-soft" data-testid="shot-length">
+            {len}{SIDEWAYS.has(c.shotType) ? " · phone sideways" : ""}
           </p>
         </div>
       </div>
@@ -452,11 +489,25 @@ function ShotCard(props: { card: ShotCardData; index: number; media: MediaRow[];
           <span className="font-medium">Sound: </span>
           {c.audio}
         </p>
-        <ul className="list-disc pl-5 text-ink-soft">
-          {c.tips.map((t) => (
-            <li key={t}>{t}</li>
-          ))}
-        </ul>
+        {!props.pro && (
+          <ul className="list-disc pl-5 text-ink-soft">
+            {c.tips.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        )}
+        {props.pro && <p className="text-ink-soft" data-testid="pro-technical">{c.technical}</p>}
+        {c.questions.length > 0 && !props.pro && (
+          <div className="border-l-4 border-ink bg-paper p-2" data-testid="interview-tips">
+            <p className="font-medium">Before you press record</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-ink-soft">
+              <li>Find a quiet spot. Switch off fans or radios if you can.</li>
+              <li>Ask one question at a time. Wait a second before and after each answer.</li>
+              <li>Ask for full sentences: &ldquo;Before the pump came, the fields&hellip;&rdquo;, not just &ldquo;Diesel.&rdquo;</li>
+              <li>If they tell you something better than the question, keep filming.</li>
+            </ul>
+          </div>
+        )}
         {c.questions.length > 0 && (
           <details className="rounded bg-paper p-2" open>
             <summary className="cursor-pointer font-medium">Questions to ask ({c.questions.length})</summary>
@@ -472,10 +523,10 @@ function ShotCard(props: { card: ShotCardData; index: number; media: MediaRow[];
           </details>
         )}
         <details className="text-ink-soft">
-          <summary className="cursor-pointer">Why this shot, alternatives and technical tips</summary>
+          <summary className="cursor-pointer">Why this shot{props.pro ? " and alternatives" : ", alternatives and technical tips"}</summary>
           <p className="mt-1">{c.why}</p>
           <p className="mt-1">If you can&apos;t film this: {c.alternatives.join("; ")}.</p>
-          <p className="mt-1">{c.technical}</p>
+          {!props.pro && <p className="mt-1">{c.technical}</p>}
         </details>
       </div>
       {props.media.length > 0 && (
@@ -571,6 +622,23 @@ function MediaFeedback({ m, onRemove }: { m: MediaRow; onRemove: () => void }) {
         Don&apos;t use this take
       </button>
     </li>
+  );
+}
+
+/** The finish line: what was sent and what happens next, so nobody wonders whether it worked. */
+function Finished({ simulate, received }: { simulate: boolean; received: number }) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => ref.current?.scrollIntoView({ behavior: "smooth", block: "center" }), []);
+  return (
+    <section ref={ref} className="mx-3 mb-4 border-l-4 border-green-500 bg-card p-4" role="status" data-testid="finished">
+      <p className="text-xl font-bold tracking-tight">✓ Thank you. Your footage is with the team.</p>
+      <p className="mt-1 text-sm">{received} clip{received === 1 ? "" : "s"} received{simulate ? " (in this demo, nothing left your device)" : ""}.</p>
+      <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-ink-soft">
+        <li>The editor watches every clip and checks the facts.</li>
+        <li>They make the first cut and send it to your organisation to approve.</li>
+        <li>If a shot needs another take, you&apos;ll hear from them. This link still works.</li>
+      </ol>
+    </section>
   );
 }
 

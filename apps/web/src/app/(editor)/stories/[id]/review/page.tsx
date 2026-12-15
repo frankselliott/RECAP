@@ -368,9 +368,9 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
         <p className="mt-2 font-mono text-xs text-ink-soft" data-testid="stats-line">{statsLine}</p>
         <p className={`mt-2 border-l-4 p-2 text-sm ${rep.planner?.planner === "anthropic" ? "border-green-500 bg-card" : "border-ochre bg-ochre-soft"}`} data-testid="cut-method">
           {rep.planner?.planner === "anthropic"
-            ? `Quotes chosen with AI (${rep.planner.model ?? "Claude"}) against the brief. Check them anyway.`
+            ? <span title={`Selected with ${rep.planner.model ?? "Claude"}`}>Story Studio chose these sentences to answer the brief. You decide what stays: read each one against the brief.</span>
             : rep.planner
-              ? "AI is off for this version: quotes were chosen by simple rules that can't judge relevance. Check every excerpt."
+              ? "For this version, sentences were chosen by simple rules that can't judge what matters. Read every one against the brief."
               : "Quotes chosen before this record was kept."}
           {rep.fit && <> {rep.fit.overridden ? "The interview didn't seem to match the brief; an editor confirmed it is the right file." : rep.fit.fits === "unknown" ? rep.fit.reason : rep.fit.fits === "partly" ? `Fit check: ${rep.fit.reason}` : ""}</>}
         </p>
@@ -434,7 +434,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
                       </div>
                     </details>
                   )}
-                  {canEdit && <button className="rounded-full bg-night-900 px-3 py-1.5 text-white">Make revised version</button>}
+                  {canEdit && <button className="rounded-full bg-night-900 px-3 py-1.5 text-white">Make the next version</button>}
                 </form>
               )}
             </section>

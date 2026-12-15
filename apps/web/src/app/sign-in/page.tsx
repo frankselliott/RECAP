@@ -8,7 +8,7 @@ async function signIn(form: FormData) {
   const sb = await userClient();
   const { error } = await sb.auth.signInWithPassword({ email: String(form.get("email")), password: String(form.get("password")) });
   if (error) redirect("/sign-in?error=1");
-  redirect("/");
+  redirect("/start");
 }
 
 export default async function SignIn({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
@@ -16,7 +16,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
   // Open demo: the proxy has already signed the visitor in, so there is nothing to do here.
   if (env.openDemo) {
     const { data } = await (await userClient()).auth.getUser();
-    if (data.user) redirect("/");
+    if (data.user) redirect("/start");
   }
   return (
     <main className="mx-auto grid max-w-4xl gap-12 px-6 py-16 md:grid-cols-[1fr_360px] md:py-24">
@@ -29,7 +29,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
           <li><span className="font-medium text-ink">3. First cut.</span> A branded, captioned film is made automatically from what they upload.</li>
           <li><span className="font-medium text-ink">4. Sign-off.</span> The editor and the association approve, then you download a ready-to-post package.</li>
         </ol>
-        <p className="mt-6 text-sm"><a href="/demo" className="underline">See a finished example, no account needed</a></p>
+        <p className="mt-6 text-sm"><a href="/sample" className="underline">See a sample story, no account needed</a></p>
       </section>
       <section>
       <h2 className="text-2xl font-bold tracking-tight">Sign in</h2>

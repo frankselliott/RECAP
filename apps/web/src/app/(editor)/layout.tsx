@@ -20,7 +20,7 @@ export default async function EditorLayout({ children }: { children: React.React
       <header className="bg-night-900 text-white print:hidden">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 text-sm sm:px-6">
           <div className="flex items-center gap-3">
-            <Link href="/" className="text-lg font-bold tracking-tight">Story Studio</Link>
+            <Link href="/start" className="text-lg font-bold tracking-tight">Story Studio</Link>
             <ConceptTag />
           </div>
           <div className="ml-auto flex min-w-0 items-center gap-3 sm:order-last">
@@ -48,7 +48,7 @@ export default async function EditorLayout({ children }: { children: React.React
               className={`flex items-center gap-1.5 text-xs ${proc.online ? "text-mint-400" : "text-ochre"}`}
             >
               <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${proc.online ? "bg-mint-400" : "bg-ochre"}`} />
-              Processing {proc.online ? "online" : "offline"}
+              {proc.online ? "Ready to make films" : "Film-making paused"}
             </span>
           )}
         </div>

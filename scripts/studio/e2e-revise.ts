@@ -74,7 +74,7 @@ await check("editor corrects a caption and the call to action on the review page
   await page.click('[data-testid="revise-section"] details > summary');
   await page.fill('input[name="ctaTitle"]', "Share your finance questions");
   await page.locator('[data-testid="revise-section"]').screenshot({ path: `${OUT}/revise-form.png` });
-  await Promise.all([page.waitForURL(/revising=1/), page.click('button:has-text("Make revised version")')]);
+  await Promise.all([page.waitForURL(/revising=1/), page.click('button:has-text("Make the next version")')]);
   await ctx.close();
   return `“${first}” → “${fixed}”`;
 });

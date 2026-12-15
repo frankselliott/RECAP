@@ -65,8 +65,8 @@ npx tsx scripts/studio/e2e-contributor.ts        # end-to-end contributor journe
 npx tsx scripts/studio/e2e-review.ts             # review, approvals, package and a second association
 npx tsx scripts/studio/e2e-revise.ts             # focused revision makes version 2 without new uploads
 npx tsx scripts/studio/e2e-canva.ts              # Canva cards against a local fake of the Canva API
-npx tsx scripts/studio/build-demo.ts             # rebuilds the /demo completed example with the real pipeline
-npx tsx scripts/studio/e2e-demo.ts               # public demo: no account, nothing uploaded
+node scripts/studio/snapshot-sample.cjs <url> <story-id> solar-pump-technicians --trim-to-picture  # refreshes the public /sample story from a live run
+node scripts/studio/e2e-public.cjs               # public pages: no account, nothing uploaded
 ```
 
 ## Hosted Supabase
